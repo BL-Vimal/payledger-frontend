@@ -1,0 +1,50 @@
+:root {
+  /* Backgrounds */
+  --bg: #F2F4F8;
+  --surface: #FFFFFF;
+  --surface-2: #F6F8FB;
+
+  /* Borders */
+  --line: #E0E5ED;
+  --line-2: #C9D2DF;
+
+  /* Text */
+  --ink: #172033;
+  --ink-2: #566176;
+  --ink-3: #8590A3;
+
+  /* Primary */
+  --primary: #1565C0;
+  --primary-ink: #FFFFFF;
+  --primary-soft: #E4EEFA;
+  --primary-strong: #0D47A1;
+
+  /* Status */
+  --ok: #0E8F63;
+  --warn: #C46A06;
+  --bad: #C62828;
+  --nm: #69717F;
+
+  /* Chart colors */
+  --c1: #1565C0;
+  --c2: #D9701A;
+  --c3: #0E8F63;
+  --c4: #7448C4;
+  --c5: #C62828;
+  --c6: #0F8A9C;
+  --c7: #B4881A;
+  --c8: #69717F;
+
+  /* Table */
+  --th: #1F2937;
+  --th-ink: #F3F5F8;
+
+  /* Shadow */
+  --shadow:
+    0 1px 2px rgba(16, 24, 40, 0.06),
+    0 6px 18px rgba(16, 24, 40, 0.07);
+
+  /* Fonts */
+  --f-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

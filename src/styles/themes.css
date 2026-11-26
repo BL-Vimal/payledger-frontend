@@ -1,0 +1,85 @@
+/* System-preferred dark theme */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0E131B;
+    --surface: #151C27;
+    --surface-2: #1A2230;
+
+    --line: #253041;
+    --line-2: #334155;
+
+    --ink: #E5EAF1;
+    --ink-2: #A2ADBD;
+    --ink-3: #77839A;
+
+    --primary: #64A2F0;
+    --primary-ink: #0B1220;
+    --primary-soft: #1B2C45;
+    --primary-strong: #93C0F6;
+
+    --ok: #3CC793;
+    --warn: #F0A542;
+    --bad: #F07070;
+    --nm: #9AA3B2;
+
+    --c1: #64A2F0;
+    --c2: #F29A4A;
+    --c3: #3CC793;
+    --c4: #A98BEA;
+    --c5: #F07070;
+    --c6: #4CC3D3;
+    --c7: #E3B341;
+    --c8: #9AA3B2;
+
+    --th: #222C3B;
+    --th-ink: #E5EAF1;
+
+    --shadow:
+      0 1px 2px rgba(0, 0, 0, 0.4),
+      0 6px 18px rgba(0, 0, 0, 0.35);
+
+    color-scheme: dark;
+  }
+}
+
+/* Explicit dark theme override */
+:root[data-theme="dark"] {
+  --bg: #0E131B;
+  --surface: #151C27;
+  --surface-2: #1A2230;
+
+  --line: #253041;
+  --line-2: #334155;
+
+  --ink: #E5EAF1;
+  --ink-2: #A2ADBD;
+  --ink-3: #77839A;
+
+  --primary: #64A2F0;
+  --primary-ink: #0B1220;
+  --primary-soft: #1B2C45;
+  --primary-strong: #93C0F6;
+
+  --ok: #3CC793;
+  --warn: #F0A542;
+  --bad: #F07070;
+  --nm: #9AA3B2;
+
+  --c1: #64A2F0;
+  --c2: #F29A4A;
+  --c3: #3CC793;
+  --c4: #A98BEA;
+  --c5: #F07070;
+  --c6: #4CC3D3;
+  --c7: #E3B341;
+  --c8: #9AA3B2;
+
+  --th: #222C3B;
+  --th-ink: #E5EAF1;
+
+  --shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 6px 18px rgba(0, 0, 0, 0.35);
+
+  color-scheme: dark;
+}
