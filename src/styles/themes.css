@@ -1,6 +1,6 @@
 /* System-preferred dark theme */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root[data-theme="system"] {
     --bg: #0E131B;
     --surface: #151C27;
     --surface-2: #1A2230;
@@ -42,7 +42,7 @@
   }
 }
 
-/* Explicit dark theme override */
+/* Explicit dark theme */
 :root[data-theme="dark"] {
   --bg: #0E131B;
   --surface: #151C27;
@@ -82,4 +82,9 @@
     0 6px 18px rgba(0, 0, 0, 0.35);
 
   color-scheme: dark;
+}
+
+/* Explicit light theme */
+:root[data-theme="light"] {
+  color-scheme: light;
 }
