@@ -25,3 +25,5 @@ function RoleGuard({ allowedRole }: RoleGuardProps) {
 }
 
 export default RoleGuard;
+
+

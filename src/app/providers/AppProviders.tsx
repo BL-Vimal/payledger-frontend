@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import AuthProvider from "../../features/auth/context/AuthProvider";
-import ThemeProvider from "./ThemeProvider.";
-
+import ThemeProvider from "./ThemeProvider";
 
 const queryClient = new QueryClient();
 
