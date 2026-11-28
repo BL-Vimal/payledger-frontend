@@ -8,6 +8,7 @@ export const ROUTES = {
 
   CUSTOMER: {
     WALLET: "/wallet",
+    ADD_MONEY: "/wallet/add",
     TRANSACTIONS: "/transactions",
     STATEMENTS: "/statements",
     PROFILE: "/profile",

@@ -423,9 +423,159 @@ function isOfflineNetworkError(error: unknown): boolean {
   return !error.response;
 }
 
+const STORAGE_WALLET_KEY = "payledger-mock-wallet-summary";
+const STORAGE_TXNS_KEY = "payledger-mock-wallet-txns";
+
+export function getStoredMockWallet(): WalletSummary {
+  if (typeof window !== "undefined") {
+    const raw = localStorage.getItem(STORAGE_WALLET_KEY);
+    if (raw) {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        // fallback
+      }
+    }
+  }
+  const initial = buildMockWalletSummary();
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_WALLET_KEY, JSON.stringify(initial));
+  }
+  return initial;
+}
+
+export function getStoredMockTransactions(): WalletTransaction[] {
+  if (typeof window !== "undefined") {
+    const raw = localStorage.getItem(STORAGE_TXNS_KEY);
+    if (raw) {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        // fallback
+      }
+    }
+  }
+  const initial = buildMockRecentTransactions();
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_TXNS_KEY, JSON.stringify(initial));
+  }
+  return initial;
+}
+
+export async function addMoneyToWallet(
+  amountPaise: number,
+  orderId?: string,
+  paymentId?: string
+): Promise<{ summary: WalletSummary; transaction: WalletTransaction }> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const res = await axiosInstance.post<{
+        summary: WalletSummary;
+        transaction: WalletTransaction;
+      }>("/wallet/topup", { amountPaise, orderId, paymentId });
+      return res.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  // Offline / Mock mode: Accumulate amount to existing balance
+  const currentWallet = getStoredMockWallet();
+  const currentTxns = getStoredMockTransactions();
+
+  const newAvailable = currentWallet.availableBalancePaise + amountPaise;
+  const newLedger = currentWallet.ledgerBalancePaise + amountPaise;
+  const newMonthlyLoaded =
+    currentWallet.limits.monthlyLoadedPaise + amountPaise;
+  const newTxnCount = currentWallet.limits.txnCountToday + 1;
+
+  const updatedWallet: WalletSummary = {
+    ...currentWallet,
+    availableBalancePaise: newAvailable,
+    ledgerBalancePaise: newLedger,
+    limits: {
+      ...currentWallet.limits,
+      monthlyLoadedPaise: newMonthlyLoaded,
+      txnCountToday: newTxnCount,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+
+  const txnId = `TXN${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const journalId = `JE-${Math.floor(200000 + Math.random() * 100000)}`;
+
+  const newTxn: WalletTransaction = {
+    id: txnId,
+    type: "TOPUP",
+    direction: "CREDIT",
+    amountPaise,
+    feePaise: 0,
+    counterpartyName: "Added from bank (test mode)",
+    status: "COMPLETED",
+    createdAt: new Date().toISOString(),
+    idempotencyKey: `topup-${orderId ?? txnId}`,
+    journalId,
+    steps: [
+      {
+        label: "Payment intent created",
+        state: "done",
+        detail: orderId ?? "order_PL" + txnId,
+      },
+      {
+        label: "Gateway captured payment",
+        state: "done",
+        detail: paymentId ?? "pay_PL" + txnId,
+      },
+      {
+        label: "Webhook verified",
+        state: "done",
+        detail: "evt_PL" + txnId + ", signature OK",
+      },
+      {
+        label: "Wallet credited",
+        state: "done",
+        detail: journalId,
+      },
+    ],
+    journal: {
+      id: journalId,
+      type: "TOPUP",
+      referenceId: orderId ?? txnId,
+      postedAt: new Date().toISOString(),
+      lines: [
+        {
+          accountId: "AC10001",
+          accountName: "Gateway clearing",
+          accountType: "GATEWAY_CLEARING",
+          direction: "DEBIT",
+          amountPaise,
+        },
+        {
+          accountId: "AC10007",
+          accountName: "Rohan Sharma",
+          accountType: "USER_WALLET",
+          direction: "CREDIT",
+          amountPaise,
+        },
+      ],
+    },
+  };
+
+  const updatedTxns = [newTxn, ...currentTxns];
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_WALLET_KEY, JSON.stringify(updatedWallet));
+    localStorage.setItem(STORAGE_TXNS_KEY, JSON.stringify(updatedTxns));
+  }
+
+  return { summary: updatedWallet, transaction: newTxn };
+}
+
 export async function fetchWalletSummary(): Promise<WalletSummary> {
   if (USE_MOCK_DATA) {
-    return buildMockWalletSummary();
+    return getStoredMockWallet();
   }
   try {
     const response = await axiosInstance.get<WalletSummary>("/wallet");
@@ -439,7 +589,7 @@ export async function fetchRecentTransactions(
   limit = 7
 ): Promise<WalletTransaction[]> {
   if (USE_MOCK_DATA) {
-    return buildMockRecentTransactions().slice(0, limit);
+    return getStoredMockTransactions().slice(0, limit);
   }
   try {
     const response = await axiosInstance.get<
@@ -458,7 +608,7 @@ export async function fetchTransactionJournal(
   journalId: string
 ): Promise<JournalEntrySummary> {
   if (USE_MOCK_DATA) {
-    const match = buildMockRecentTransactions().find(
+    const match = getStoredMockTransactions().find(
       (txn) => txn.journal?.id === journalId
     );
     if (match?.journal) {
@@ -485,8 +635,8 @@ export async function fetchWalletDashboard(
 ): Promise<WalletDataResult> {
   if (USE_MOCK_DATA) {
     return {
-      summary: buildMockWalletSummary(),
-      transactions: buildMockRecentTransactions().slice(0, limit),
+      summary: getStoredMockWallet(),
+      transactions: getStoredMockTransactions().slice(0, limit),
       isFallbackData: true,
     };
   }
@@ -513,8 +663,8 @@ export async function fetchWalletDashboard(
   } catch (error) {
     if (isOfflineNetworkError(error)) {
       return {
-        summary: buildMockWalletSummary(),
-        transactions: buildMockRecentTransactions().slice(0, limit),
+        summary: getStoredMockWallet(),
+        transactions: getStoredMockTransactions().slice(0, limit),
         isFallbackData: true,
       };
     }
