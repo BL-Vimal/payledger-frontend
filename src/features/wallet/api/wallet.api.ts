@@ -1,0 +1,523 @@
+import axios from "axios";
+import axiosInstance from "../../../infrastructure/api/axiosInstance";
+import { handleApiError } from "../../../shared/utils/handleApiError";
+import type {
+  JournalEntrySummary,
+  WalletDataResult,
+  WalletSummary,
+  WalletTransaction,
+} from "../types/wallet.types";
+
+const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCKS === "true";
+
+function minutesAgoIso(minutesAgo: number): string {
+  return new Date(Date.now() - minutesAgo * 60_000).toISOString();
+}
+
+/**
+ * Fictional sample data matching the PayLedger HTML prototype (screen C1)
+ * for offline frontend development before backend services are live.
+ */
+function buildMockWalletSummary(): WalletSummary {
+  return {
+    walletId: "AC10007",
+    accountCode: "2100",
+    ownerName: "Rohan Sharma",
+    maskedMobile: "98•••••507",
+    currency: "INR",
+    tier: "FULL",
+    tierLabel: "Full KYC",
+    status: "ACTIVE",
+    kycStatus: "APPROVED",
+    availableBalancePaise: 4_460_587, // ₹44,605.87
+    ledgerBalancePaise: 4_460_587, // ₹44,605.87
+    heldAmountPaise: 0, // ₹0.00
+    limits: {
+      balanceCapPaise: 20_000_000, // ₹2,00,000
+      monthlyLoadLimitPaise: 20_000_000, // ₹2,00,000
+      monthlyLoadedPaise: 11_570_000, // ₹1,15,700
+      p2pDailyLimitPaise: 5_000_000, // ₹50,000
+      p2pSentTodayPaise: 90_000, // ₹900
+      txnCountDailyLimit: 20,
+      txnCountToday: 4,
+      p2pAllowed: true,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function buildMockRecentTransactions(): WalletTransaction[] {
+  return [
+    {
+      id: "TXN90000142",
+      type: "P2P",
+      direction: "DEBIT",
+      amountPaise: 90_000,
+      feePaise: 0,
+      counterpartyName: "Varun Gill",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(45),
+      idempotencyKey: "a4b8f12c-3d44-4a9e-a721-91c23e4f0011",
+      journalId: "JE-200418",
+      steps: [
+        {
+          label: "Validate request and limits",
+          state: "done",
+          detail: "Idempotency key accepted, limits OK",
+        },
+        {
+          label: "Place hold on funds",
+          state: "done",
+          detail: "₹900.00 reserved, expires in 15 min",
+        },
+        {
+          label: "Fraud check",
+          state: "done",
+          detail: "Score 0 (review at 60)",
+        },
+        {
+          label: "Post journal to ledger",
+          state: "done",
+          detail: "JE-200418: debits = credits = ₹900.00",
+        },
+        {
+          label: "Capture hold and complete",
+          state: "done",
+          detail: "Both parties notified",
+        },
+      ],
+      journal: {
+        id: "JE-200418",
+        type: "P2P_TRANSFER",
+        referenceId: "TXN90000142",
+        postedAt: minutesAgoIso(45),
+        lines: [
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 90_000,
+          },
+          {
+            accountId: "AC10029",
+            accountName: "Varun Gill",
+            accountType: "USER_WALLET",
+            direction: "CREDIT",
+            amountPaise: 90_000,
+          },
+        ],
+      },
+    },
+    {
+      id: "TXN90000139",
+      type: "MERCHANT",
+      direction: "DEBIT",
+      amountPaise: 87_500,
+      feePaise: 1_750,
+      counterpartyName: "PixelPlay Arcade",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(71),
+      idempotencyKey: "c19d7e02-52c1-44d8-a880-221a098bc104",
+      journalId: "JE-200412",
+      steps: [
+        {
+          label: "Validate request and limits",
+          state: "done",
+          detail: "Idempotency key accepted, limits OK",
+        },
+        {
+          label: "Place hold on funds",
+          state: "done",
+          detail: "₹875.00 reserved",
+        },
+        {
+          label: "Fraud check",
+          state: "done",
+          detail: "Score 0 (review at 60)",
+        },
+        {
+          label: "Post journal to ledger",
+          state: "done",
+          detail: "JE-200412: debits = credits = ₹875.00",
+        },
+        {
+          label: "Capture hold and complete",
+          state: "done",
+          detail: "Both parties notified",
+        },
+      ],
+      journal: {
+        id: "JE-200412",
+        type: "MERCHANT_PAYMENT",
+        referenceId: "TXN90000139",
+        postedAt: minutesAgoIso(71),
+        lines: [
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 87_500,
+          },
+          {
+            accountId: "AC10052",
+            accountName: "PixelPlay Arcade",
+            accountType: "MERCHANT",
+            direction: "CREDIT",
+            amountPaise: 85_750,
+          },
+          {
+            accountId: "AC10005",
+            accountName: "Fee income (MDR)",
+            accountType: "FEE_INCOME",
+            direction: "CREDIT",
+            amountPaise: 1_750,
+          },
+        ],
+      },
+    },
+    {
+      id: "TXN90000134",
+      type: "MERCHANT",
+      direction: "DEBIT",
+      amountPaise: 280_000,
+      feePaise: 2_800,
+      counterpartyName: "QuickCab Rides",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(315),
+      idempotencyKey: "e91a20bc-9142-47d2-a119-5e32b4f81290",
+      journalId: "JE-200398",
+      steps: [
+        {
+          label: "Validate request and limits",
+          state: "done",
+          detail: "Idempotency key accepted, limits OK",
+        },
+        {
+          label: "Place hold on funds",
+          state: "done",
+          detail: "₹2,800.00 reserved",
+        },
+        {
+          label: "Fraud check",
+          state: "done",
+          detail: "Score 0 (review at 60)",
+        },
+        {
+          label: "Post journal to ledger",
+          state: "done",
+          detail: "JE-200398: debits = credits = ₹2,800.00",
+        },
+        {
+          label: "Capture hold and complete",
+          state: "done",
+          detail: "Both parties notified",
+        },
+      ],
+      journal: {
+        id: "JE-200398",
+        type: "MERCHANT_PAYMENT",
+        referenceId: "TXN90000134",
+        postedAt: minutesAgoIso(315),
+        lines: [
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 280_000,
+          },
+          {
+            accountId: "AC10050",
+            accountName: "QuickCab Rides",
+            accountType: "MERCHANT",
+            direction: "CREDIT",
+            amountPaise: 277_200,
+          },
+          {
+            accountId: "AC10005",
+            accountName: "Fee income (MDR)",
+            accountType: "FEE_INCOME",
+            direction: "CREDIT",
+            amountPaise: 2_800,
+          },
+        ],
+      },
+    },
+    {
+      id: "TXN90000127",
+      type: "MERCHANT",
+      direction: "DEBIT",
+      amountPaise: 225_000,
+      feePaise: 0,
+      counterpartyName: "Campus Canteen",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(830),
+      idempotencyKey: "73f011b8-68ca-4012-a813-4f104b9382a1",
+      journalId: "JE-200361",
+      journal: {
+        id: "JE-200361",
+        type: "MERCHANT_PAYMENT",
+        referenceId: "TXN90000127",
+        postedAt: minutesAgoIso(830),
+        lines: [
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 225_000,
+          },
+          {
+            accountId: "AC10047",
+            accountName: "Campus Canteen",
+            accountType: "MERCHANT",
+            direction: "CREDIT",
+            amountPaise: 225_000,
+          },
+        ],
+      },
+    },
+    {
+      id: "TXN90000121",
+      type: "P2P",
+      direction: "CREDIT",
+      amountPaise: 370_000,
+      feePaise: 0,
+      counterpartyName: "Nandini Chatterjee",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(1_470),
+      journalId: "JE-200340",
+      journal: {
+        id: "JE-200340",
+        type: "P2P_TRANSFER",
+        referenceId: "TXN90000121",
+        postedAt: minutesAgoIso(1_470),
+        lines: [
+          {
+            accountId: "AC10024",
+            accountName: "Nandini Chatterjee",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 370_000,
+          },
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "CREDIT",
+            amountPaise: 370_000,
+          },
+        ],
+      },
+    },
+    {
+      id: "TXN90000116",
+      type: "P2P",
+      direction: "CREDIT",
+      amountPaise: 240_000,
+      feePaise: 0,
+      counterpartyName: "Bhavna Bhatt",
+      note: "Thanks!",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(1_950),
+      journalId: "JE-200315",
+      journal: {
+        id: "JE-200315",
+        type: "P2P_TRANSFER",
+        referenceId: "TXN90000116",
+        postedAt: minutesAgoIso(1_950),
+        lines: [
+          {
+            accountId: "AC10034",
+            accountName: "Bhavna Bhatt",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 240_000,
+          },
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "CREDIT",
+            amountPaise: 240_000,
+          },
+        ],
+      },
+    },
+    {
+      id: "TXN90000109",
+      type: "MERCHANT",
+      direction: "DEBIT",
+      amountPaise: 170_000,
+      feePaise: 2_550,
+      counterpartyName: "Metro Mart",
+      status: "COMPLETED",
+      createdAt: minutesAgoIso(2_880),
+      journalId: "JE-200280",
+      steps: [
+        {
+          label: "Validate request and limits",
+          state: "done",
+          detail: "Idempotency key accepted, limits OK",
+        },
+        {
+          label: "Place hold on funds",
+          state: "done",
+          detail: "₹1,700.00 reserved",
+        },
+        {
+          label: "Fraud check",
+          state: "done",
+          detail: "Score 0 (review at 60)",
+        },
+        {
+          label: "Post journal to ledger",
+          state: "done",
+          detail: "JE-200280: debits = credits = ₹1,700.00",
+        },
+        {
+          label: "Capture hold and complete",
+          state: "done",
+          detail: "Both parties notified",
+        },
+      ],
+      journal: {
+        id: "JE-200280",
+        type: "MERCHANT_PAYMENT",
+        referenceId: "TXN90000109",
+        postedAt: minutesAgoIso(2_880),
+        lines: [
+          {
+            accountId: "AC10007",
+            accountName: "Rohan Sharma",
+            accountType: "USER_WALLET",
+            direction: "DEBIT",
+            amountPaise: 170_000,
+          },
+          {
+            accountId: "AC10049",
+            accountName: "Metro Mart",
+            accountType: "MERCHANT",
+            direction: "CREDIT",
+            amountPaise: 167_450,
+          },
+          {
+            accountId: "AC10005",
+            accountName: "Fee income (MDR)",
+            accountType: "FEE_INCOME",
+            direction: "CREDIT",
+            amountPaise: 2_550,
+          },
+        ],
+      },
+    },
+  ];
+}
+
+function isOfflineNetworkError(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) {
+    return false;
+  }
+  return !error.response;
+}
+
+export async function fetchWalletSummary(): Promise<WalletSummary> {
+  if (USE_MOCK_DATA) {
+    return buildMockWalletSummary();
+  }
+  try {
+    const response = await axiosInstance.get<WalletSummary>("/wallet");
+    return response.data;
+  } catch (error) {
+    throw handleApiError(error);
+  }
+}
+
+export async function fetchRecentTransactions(
+  limit = 7
+): Promise<WalletTransaction[]> {
+  if (USE_MOCK_DATA) {
+    return buildMockRecentTransactions().slice(0, limit);
+  }
+  try {
+    const response = await axiosInstance.get<
+      WalletTransaction[] | { items: WalletTransaction[] }
+    >("/wallet/transactions", {
+      params: { limit },
+    });
+    const data = response.data;
+    return Array.isArray(data) ? data : data.items ?? [];
+  } catch (error) {
+    throw handleApiError(error);
+  }
+}
+
+export async function fetchTransactionJournal(
+  journalId: string
+): Promise<JournalEntrySummary> {
+  if (USE_MOCK_DATA) {
+    const match = buildMockRecentTransactions().find(
+      (txn) => txn.journal?.id === journalId
+    );
+    if (match?.journal) {
+      return match.journal;
+    }
+  }
+  try {
+    const response = await axiosInstance.get<JournalEntrySummary>(
+      `/ledger/journals/${journalId}`
+    );
+    return response.data;
+  } catch (error) {
+    throw handleApiError(error);
+  }
+}
+
+/**
+ * Fetches wallet summary and recent transactions together.
+ * Falls back to prototype sample data when the backend server is unreachable
+ * (network error / offline mode) so frontend development is unblocked.
+ */
+export async function fetchWalletDashboard(
+  limit = 7
+): Promise<WalletDataResult> {
+  if (USE_MOCK_DATA) {
+    return {
+      summary: buildMockWalletSummary(),
+      transactions: buildMockRecentTransactions().slice(0, limit),
+      isFallbackData: true,
+    };
+  }
+
+  try {
+    const [summaryRes, txnsRes] = await Promise.all([
+      axiosInstance.get<WalletSummary>("/wallet"),
+      axiosInstance.get<WalletTransaction[] | { items: WalletTransaction[] }>(
+        "/wallet/transactions",
+        { params: { limit } }
+      ),
+    ]);
+
+    const rawTxns = txnsRes.data;
+    const transactions = Array.isArray(rawTxns)
+      ? rawTxns
+      : rawTxns.items ?? [];
+
+    return {
+      summary: summaryRes.data,
+      transactions,
+      isFallbackData: false,
+    };
+  } catch (error) {
+    if (isOfflineNetworkError(error)) {
+      return {
+        summary: buildMockWalletSummary(),
+        transactions: buildMockRecentTransactions().slice(0, limit),
+        isFallbackData: true,
+      };
+    }
+    throw handleApiError(error);
+  }
+}
