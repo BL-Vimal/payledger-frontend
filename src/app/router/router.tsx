@@ -1,4 +1,9 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
+ feature/Wallet_Home_Page
+import WalletPage from "../../features/wallet/pages/WalletPage";
+import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
+import { ROUTES } from "./routes";
+=======
 import { ROUTES } from "./routes";
 
 import ProtectedRoute from "./guards/ProtectedRoute";
@@ -25,10 +30,23 @@ function NotFoundPage() {
     </div>
   );
 }
+ dev
 
 export const router = createBrowserRouter([
   {
     path: ROUTES.ROOT,
+feature/Wallet_Home_Page
+    element: <Navigate to={ROUTES.CUSTOMER.WALLET} replace />,
+  },
+  {
+    element: <CustomerLayout />,
+    children: [
+      {
+        path: ROUTES.CUSTOMER.WALLET,
+        element: <WalletPage />,
+      },
+    ],
+=======
     element: <Navigate to={ROUTES.AUTH.LOGIN} replace />,
   },
 
@@ -128,5 +146,6 @@ export const router = createBrowserRouter([
   {
     path: "*",
     element: <NotFoundPage />,
+ dev
   },
 ]);
