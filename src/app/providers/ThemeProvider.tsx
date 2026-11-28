@@ -9,10 +9,6 @@ interface ThemeProviderProps {
 
 function ThemeProvider({ children }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(() => {
-feature/Wallet_Home_Page
-    const saved = localStorage.getItem("payledger-theme") as Theme | null;
-    return saved === "light" || saved === "dark" ? saved : "dark";
-=======
     const savedTheme = localStorage.getItem("payledger-theme");
 
     if (
@@ -24,7 +20,6 @@ feature/Wallet_Home_Page
     }
 
     return "system";
- dev
   });
 
   useEffect(() => {

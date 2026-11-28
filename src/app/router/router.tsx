@@ -1,16 +1,11 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
- feature/Wallet_Home_Page
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
-import { ROUTES } from "./routes";
-=======
+import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
 import { ROUTES } from "./routes";
 
 import ProtectedRoute from "./guards/ProtectedRoute";
 import RoleGuard from "./guards/RoleGuard";
-
-import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
-import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
 
 function PlaceholderPage({ title }: { title: string }) {
   return (
@@ -30,23 +25,10 @@ function NotFoundPage() {
     </div>
   );
 }
- dev
 
 export const router = createBrowserRouter([
   {
     path: ROUTES.ROOT,
-feature/Wallet_Home_Page
-    element: <Navigate to={ROUTES.CUSTOMER.WALLET} replace />,
-  },
-  {
-    element: <CustomerLayout />,
-    children: [
-      {
-        path: ROUTES.CUSTOMER.WALLET,
-        element: <WalletPage />,
-      },
-    ],
-=======
     element: <Navigate to={ROUTES.AUTH.LOGIN} replace />,
   },
 
@@ -72,7 +54,7 @@ feature/Wallet_Home_Page
             children: [
               {
                 path: ROUTES.CUSTOMER.WALLET,
-                element: <PlaceholderPage title="Wallet" />,
+                element: <WalletPage />,
               },
               {
                 path: ROUTES.CUSTOMER.TRANSACTIONS,
@@ -142,10 +124,9 @@ feature/Wallet_Home_Page
     ],
   },
 
-  // Catch-all route
+  // Catch-all
   {
     path: "*",
     element: <NotFoundPage />,
- dev
   },
 ]);
