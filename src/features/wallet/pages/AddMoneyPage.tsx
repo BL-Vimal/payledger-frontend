@@ -1,30 +1,30 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
 import Loader from "../../../shared/components/Loader/Loader";
-import { addMoneyToWallet } from "../api/wallet.api";
-import { useWallet } from "../hooks/useWallet";
-import { formatInr, formatInrWhole } from "../types/wallet.types";
-
-type TopupStep = "form" | "checkout" | "wait" | "success" | "failed";
-
-function generateId(prefix: string): string {
-  const rand = Math.floor(1000000000 + Math.random() * 9000000000);
-  return `${prefix}_PL${rand}`;
-}
+import { formatInr } from "../types/wallet.types";
+import { useAddMoney } from "../hooks/useAddMoney";
+import { AddMoneyForm } from "../components/AddMoneyForm";
 
 function AddMoneyPage() {
-  const { wallet, isLoading, isError, refreshWallet } = useWallet();
-
-  const [step, setStep] = useState<TopupStep>("form");
-  const [amountInput, setAmountInput] = useState<string>("1000");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  // Transaction details generated during flow
-  const [orderId, setOrderId] = useState<string>("");
-  const [paymentId, setPaymentId] = useState<string>("");
-  const [eventId, setEventId] = useState<string>("");
-  const [confirmedPaise, setConfirmedPaise] = useState<number>(0);
+  const {
+    step,
+    amountInput,
+    setAmountInput,
+    errorMsg,
+    setErrorMsg,
+    orderId,
+    paymentId,
+    eventId,
+    confirmedPaise,
+    wallet,
+    isLoading,
+    isError,
+    handleChipClick,
+    handleFormSubmit,
+    handleSimulatePayment,
+    handleReset,
+    refreshWallet,
+  } = useAddMoney();
 
   if (isLoading) {
     return (
@@ -63,184 +63,21 @@ function AddMoneyPage() {
     );
   }
 
-  const { limits, ledgerBalancePaise } = wallet;
-  const remainingMonthlyLoad = Math.max(
-    0,
-    limits.monthlyLoadLimitPaise - limits.monthlyLoadedPaise
-  );
-  const remainingCap = Math.max(0, limits.balanceCapPaise - ledgerBalancePaise);
-
-  const handleChipClick = (amount: number) => {
-    setAmountInput(String(amount));
-    setErrorMsg(null);
-  };
-
-  const handleFormSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const val = Number(amountInput);
-    if (Number.isNaN(val) || val < 100) {
-      setErrorMsg("Minimum top-up amount is ₹100.");
-      return;
-    }
-
-    const paise = Math.round(val * 100);
-    if (paise > remainingMonthlyLoad) {
-      setErrorMsg(
-        `Amount exceeds your remaining monthly load limit of ${formatInrWhole(
-          remainingMonthlyLoad
-        )}.`
-      );
-      return;
-    }
-
-    if (paise > remainingCap) {
-      setErrorMsg(
-        `Amount would exceed your wallet balance cap of ${formatInrWhole(
-          limits.balanceCapPaise
-        )}.`
-      );
-      return;
-    }
-
-    setErrorMsg(null);
-    setConfirmedPaise(paise);
-    setOrderId(generateId("order"));
-    setPaymentId(generateId("pay"));
-    setEventId(generateId("evt"));
-    setStep("checkout");
-  };
-
-  const handleSimulatePayment = (success: boolean) => {
-    if (!success) {
-      setStep("failed");
-      return;
-    }
-
-    setStep("wait");
-    // Simulate gateway webhook processing and credit wallet
-    setTimeout(() => {
-      void (async () => {
-        await addMoneyToWallet(confirmedPaise, orderId, paymentId);
-        await refreshWallet();
-        setStep("success");
-      })();
-    }, 1500);
-  };
-
-  const handleReset = () => {
-    setStep("form");
-    setAmountInput("1000");
-    setErrorMsg(null);
-  };
-
   return (
     <div className="space-y-5">
       {/* Step 1: Form */}
       {step === "form" && (
-        <>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="m-0 text-xl font-bold tracking-tight">Add money</h2>
-              <p className="mt-1 mb-0 text-xs" style={{ color: "var(--ink-2)" }}>
-                Added this month {formatInrWhole(limits.monthlyLoadedPaise)} of{" "}
-                {formatInrWhole(limits.monthlyLoadLimitPaise)} · balance cap{" "}
-                {formatInrWhole(limits.balanceCapPaise)}
-              </p>
-            </div>
-          </div>
-
-          <section
-            aria-label="Add money form"
-            className="max-w-[560px] rounded-[10px] border p-5"
-            style={{
-              backgroundColor: "var(--surface)",
-              borderColor: "var(--line)",
-            }}
-          >
-            <form onSubmit={handleFormSubmit} className="flex flex-col gap-4">
-              <label className="flex flex-col gap-1.5 text-sm font-semibold">
-                <span>Amount (₹)</span>
-                <div className="relative">
-                  <span
-                    className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-lg font-bold"
-                    style={{ color: "var(--ink-2)" }}
-                  >
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    min="100"
-                    step="1"
-                    inputMode="numeric"
-                    value={amountInput}
-                    onChange={(e) => {
-                      setAmountInput(e.target.value);
-                      setErrorMsg(null);
-                    }}
-                    placeholder="0"
-                    required
-                    className="w-full rounded-md border py-2.5 pr-3 pl-8 text-xl font-bold tabular-nums"
-                    style={{
-                      borderColor: "var(--line-2)",
-                      backgroundColor: "var(--surface-2)",
-                      color: "var(--ink)",
-                    }}
-                  />
-                </div>
-              </label>
-
-              {errorMsg && (
-                <div
-                  role="alert"
-                  className="rounded-md border p-2.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor:
-                      "color-mix(in srgb, var(--bad) 10%, var(--surface))",
-                    borderColor: "var(--bad)",
-                    color: "var(--bad)",
-                  }}
-                >
-                  {errorMsg}
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-2">
-                {[500, 1000, 2000, 5000].map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => handleChipClick(chip)}
-                    className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer transition hover:bg-[var(--primary-soft)]"
-                    style={{
-                      borderColor: "var(--line-2)",
-                      backgroundColor: "var(--surface-2)",
-                      color: "var(--ink)",
-                    }}
-                  >
-                    ₹{chip.toLocaleString("en-IN")}
-                  </button>
-                ))}
-              </div>
-
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  className="rounded-md px-5 py-2.5 text-[13px] font-semibold cursor-pointer transition"
-                  style={{
-                    backgroundColor: "var(--primary)",
-                    color: "var(--primary-ink)",
-                  }}
-                >
-                  Proceed to pay
-                </button>
-              </div>
-            </form>
-
-            <p className="mt-4 mb-0 text-xs" style={{ color: "var(--ink-3)" }}>
-              Payments run in Razorpay test mode. No real money moves.
-            </p>
-          </section>
-        </>
+        <AddMoneyForm
+          amountInput={amountInput}
+          onAmountChange={(val) => {
+            setAmountInput(val);
+            setErrorMsg(null);
+          }}
+          onChipClick={handleChipClick}
+          onSubmit={handleFormSubmit}
+          errorMsg={errorMsg}
+          limits={wallet.limits}
+        />
       )}
 
       {/* Step 2: Checkout Simulation */}

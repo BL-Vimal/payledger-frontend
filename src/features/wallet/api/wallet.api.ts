@@ -449,7 +449,22 @@ export function getStoredMockTransactions(): WalletTransaction[] {
     const raw = localStorage.getItem(STORAGE_TXNS_KEY);
     if (raw) {
       try {
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          let migrated = false;
+          const owner = getStoredMockWallet().ownerName;
+          const cleaned = parsed.map((t: WalletTransaction) => {
+            if (t.type === "TOPUP" && (t.counterpartyName === owner || t.counterpartyName === "Rohan Sharma")) {
+              migrated = true;
+              return { ...t, counterpartyName: "Added from bank (test mode)" };
+            }
+            return t;
+          });
+          if (migrated) {
+            localStorage.setItem(STORAGE_TXNS_KEY, JSON.stringify(cleaned));
+          }
+          return cleaned;
+        }
       } catch {
         // fallback
       }
@@ -512,7 +527,7 @@ export async function addMoneyToWallet(
     direction: "CREDIT",
     amountPaise,
     feePaise: 0,
-    counterpartyName: "Added from bank (test mode)",
+    counterpartyName: currentWallet.ownerName,
     status: "COMPLETED",
     createdAt: new Date().toISOString(),
     idempotencyKey: `topup-${orderId ?? txnId}`,
