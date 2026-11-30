@@ -1,5 +1,3 @@
-import { Link } from "react-router-dom";
-import { ROUTES } from "../../../app/router/routes";
 import Loader from "../../../shared/components/Loader/Loader";
 import { formatInr } from "../types/wallet.types";
 import { useAddMoney } from "../hooks/useAddMoney";
@@ -19,9 +17,12 @@ function AddMoneyPage() {
     wallet,
     isLoading,
     isError,
+    duplicatesCount,
+    replayMessage,
     handleChipClick,
     handleFormSubmit,
     handleSimulatePayment,
+    handleReplayWebhook,
     handleReset,
     refreshWallet,
   } = useAddMoney();
@@ -503,7 +504,7 @@ function AddMoneyPage() {
                         Signature
                       </th>
                       <th className="px-2.5 py-1.5 text-right font-semibold uppercase">
-                        Duplicates
+                        Duplicates ignored
                       </th>
                     </tr>
                   </thead>
@@ -525,7 +526,7 @@ function AddMoneyPage() {
                         Verified
                       </td>
                       <td className="px-2.5 py-1.5 text-right tabular-nums">
-                        0
+                        {duplicatesCount}
                       </td>
                     </tr>
                   </tbody>
@@ -535,26 +536,27 @@ function AddMoneyPage() {
               <div className="mt-4 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleReset}
-                  className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                  onClick={handleReplayWebhook}
+                  className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer transition hover:bg-[var(--primary-soft)]"
                   style={{
                     borderColor: "var(--primary)",
                     color: "var(--primary)",
                     backgroundColor: "transparent",
                   }}
                 >
-                  Add more
+                  Replay this webhook
                 </button>
-                <Link
-                  to={ROUTES.CUSTOMER.WALLET}
-                  className="rounded-md px-3 py-1.5 text-xs font-semibold no-underline"
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="rounded-md px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition"
                   style={{
                     backgroundColor: "var(--primary)",
                     color: "var(--primary-ink)",
                   }}
                 >
-                  Replay this webhook
-                </Link>
+                  Add more
+                </button>
               </div>
 
               <p
@@ -566,6 +568,23 @@ function AddMoneyPage() {
               </p>
             </section>
           </div>
+
+          {/* Replay Webhook Idempotency Message (Downside, separate) */}
+          {replayMessage && (
+            <div
+              role="status"
+              className="rounded-[10px] border p-3.5 text-xs font-semibold flex items-center gap-2.5 transition"
+              style={{
+                backgroundColor:
+                  "color-mix(in srgb, var(--warn) 15%, var(--surface))",
+                borderColor: "var(--warn)",
+                color: "var(--warn)",
+              }}
+            >
+              <span className="text-sm">⚠️</span>
+              <span>{replayMessage}</span>
+            </div>
+          )}
         </>
       )}
 

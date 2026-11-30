@@ -22,9 +22,12 @@ export interface UseAddMoneyReturn {
   isError: boolean;
   remainingMonthlyLoad: number;
   remainingCap: number;
+  duplicatesCount: number;
+  replayMessage: string | null;
   handleChipClick: (amount: number) => void;
   handleFormSubmit: (e: React.FormEvent) => void;
   handleSimulatePayment: (success: boolean) => void;
+  handleReplayWebhook: () => void;
   handleReset: () => void;
   refreshWallet: () => Promise<void>;
 }
@@ -46,6 +49,8 @@ export function useAddMoney(): UseAddMoneyReturn {
   const [paymentId, setPaymentId] = useState<string>("");
   const [eventId, setEventId] = useState<string>("");
   const [confirmedPaise, setConfirmedPaise] = useState<number>(0);
+  const [duplicatesCount, setDuplicatesCount] = useState<number>(0);
+  const [replayMessage, setReplayMessage] = useState<string | null>(null);
 
   const limits = wallet?.limits;
   const ledgerBalancePaise = wallet?.ledgerBalancePaise ?? 0;
@@ -115,10 +120,19 @@ export function useAddMoney(): UseAddMoneyReturn {
     }, 1500);
   };
 
+  const handleReplayWebhook = () => {
+    setDuplicatesCount((prev) => prev + 1);
+    setReplayMessage(
+      `Webhook ${eventId} already processed. Ignored; wallet not credited again.`
+    );
+  };
+
   const handleReset = () => {
     setStep("form");
     setAmountInput("1000");
     setErrorMsg(null);
+    setDuplicatesCount(0);
+    setReplayMessage(null);
   };
 
   return {
@@ -137,9 +151,12 @@ export function useAddMoney(): UseAddMoneyReturn {
     isError,
     remainingMonthlyLoad,
     remainingCap,
+    duplicatesCount,
+    replayMessage,
     handleChipClick,
     handleFormSubmit,
     handleSimulatePayment,
+    handleReplayWebhook,
     handleReset,
     refreshWallet,
   };
