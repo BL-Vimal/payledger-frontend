@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApiError } from "../../../shared/types/api";
+import { useAuth } from "../../auth/hooks/useAuth";
 import {
   fetchTransactionJournal,
   fetchWalletDashboard,
@@ -13,8 +14,10 @@ import type {
 
 export const WALLET_QUERY_KEYS = {
   all: ["wallet"] as const,
-  dashboard: (limit: number) => ["wallet", "dashboard", limit] as const,
-  journal: (journalId: string) => ["wallet", "journal", journalId] as const,
+  dashboard: (userId: string, limit: number) =>
+    ["wallet", "dashboard", userId, limit] as const,
+  journal: (userId: string, journalId: string) =>
+    ["wallet", "journal", userId, journalId] as const,
 };
 
 export interface UseWalletReturn {
@@ -33,9 +36,11 @@ export interface UseWalletReturn {
  */
 export function useWallet(recentLimit = 7): UseWalletReturn {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const userId = user?.id ?? "guest";
 
   const query = useQuery<WalletDataResult, ApiError>({
-    queryKey: WALLET_QUERY_KEYS.dashboard(recentLimit),
+    queryKey: WALLET_QUERY_KEYS.dashboard(userId, recentLimit),
     queryFn: () => fetchWalletDashboard(recentLimit),
     staleTime: 30_000,
     retry: 1,
@@ -66,8 +71,11 @@ export function useTransactionJournal(
   journalId: string | null | undefined,
   initialJournal?: JournalEntrySummary | null
 ) {
+  const { user } = useAuth();
+  const userId = user?.id ?? "guest";
+
   return useQuery<JournalEntrySummary, ApiError>({
-    queryKey: WALLET_QUERY_KEYS.journal(journalId ?? ""),
+    queryKey: WALLET_QUERY_KEYS.journal(userId, journalId ?? ""),
     queryFn: () => fetchTransactionJournal(journalId!),
     enabled: Boolean(journalId) && !initialJournal,
     initialData: initialJournal ?? undefined,

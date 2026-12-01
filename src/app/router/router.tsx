@@ -1,9 +1,12 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter, useNavigate } from "react-router-dom";
+import { useAuth } from "../../features/auth/hooks/useAuth";
+import LoginPage from "../../features/auth/pages/LoginPage";
+import RegisterPage from "../../features/auth/pages/RegisterPage";
 import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
-import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
+import { GuestRoute, PrivateRoute, RootRedirect } from "./PrivateRoute";
 import { ROUTES } from "./routes";
 
 function PlaceholderPage({ title }: { title: string }) {
@@ -15,11 +18,38 @@ function PlaceholderPage({ title }: { title: string }) {
 }
 
 function NotFoundPage() {
+  const { isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSignOut = () => {
+    logout();
+    navigate(ROUTES.AUTH.LOGIN, { replace: true });
+  };
+
   return (
-    <div className="flex min-h-screen items-center justify-center">
+    <div
+      className="flex min-h-screen items-center justify-center px-4"
+      style={{ backgroundColor: "var(--bg)", color: "var(--ink)" }}
+    >
       <div className="text-center">
-        <h1 className="text-3xl font-bold">404</h1>
-        <p className="mt-2">Page not found</p>
+        <h1 className="m-0 text-4xl font-bold">404</h1>
+        <p className="mt-2 mb-0 text-sm" style={{ color: "var(--ink-2)" }}>
+          Page not found
+        </p>
+        {isAuthenticated && (
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="mt-4 rounded-md border px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+            style={{
+              borderColor: "var(--line-2)",
+              backgroundColor: "var(--surface)",
+              color: "var(--ink)",
+            }}
+          >
+            Sign out
+          </button>
+        )}
       </div>
     </div>
   );
@@ -28,81 +58,63 @@ function NotFoundPage() {
 export const router = createBrowserRouter([
   {
     path: ROUTES.ROOT,
-    element: <Navigate to={ROUTES.CUSTOMER.WALLET} replace />,
+    element: <RootRedirect />,
   },
 
-  // Public routes
+  // Public / Guest auth routes
   {
-    path: ROUTES.AUTH.LOGIN,
-    element: <PlaceholderPage title="Login" />,
-  },
-  {
-    path: ROUTES.AUTH.REGISTER,
-    element: <PlaceholderPage title="Register" />,
-  },
-
-  // Customer routes
-  {
-    element: <CustomerLayout />,
+    element: <GuestRoute />,
     children: [
       {
-        path: ROUTES.CUSTOMER.WALLET,
-        element: <WalletPage />,
+        path: ROUTES.AUTH.LOGIN,
+        element: <LoginPage />,
       },
       {
-        path: ROUTES.CUSTOMER.ADD_MONEY,
-        element: <AddMoneyPage />,
-      },
-      {
-        path: ROUTES.CUSTOMER.TRANSACTIONS,
-        element: <PlaceholderPage title="Customer Transactions" />,
-      },
-      {
-        path: ROUTES.CUSTOMER.STATEMENTS,
-        element: <PlaceholderPage title="Statements" />,
-      },
-      {
-        path: ROUTES.CUSTOMER.PROFILE,
-        element: <PlaceholderPage title="Profile" />,
+        path: ROUTES.AUTH.REGISTER,
+        element: <RegisterPage />,
       },
     ],
   },
 
-  // Operations routes
+  // Protected Customer routes
   {
-    element: <OperationsLayout />,
+    element: <PrivateRoute allowedRoles={["CUSTOMER"]} />,
     children: [
       {
-        path: ROUTES.OPERATIONS.DASHBOARD,
-        element: <PlaceholderPage title="Operations Dashboard" />,
+        element: <CustomerLayout />,
+        children: [
+          {
+            path: ROUTES.CUSTOMER.WALLET,
+            element: <WalletPage />,
+          },
+          {
+            path: ROUTES.CUSTOMER.ADD_MONEY,
+            element: <AddMoneyPage />,
+          },
+          {
+            path: ROUTES.CUSTOMER.TRANSACTIONS,
+            element: <PlaceholderPage title="Customer Transactions" />,
+          },
+          {
+            path: ROUTES.CUSTOMER.STATEMENTS,
+            element: <PlaceholderPage title="Statements" />,
+          },
+          {
+            path: ROUTES.CUSTOMER.PROFILE,
+            element: <PlaceholderPage title="Profile" />,
+          },
+        ],
       },
+    ],
+  },
+
+  // Protected Operations routes (not implemented here — shows 404)
+  {
+    element: <PrivateRoute allowedRoles={["OPERATIONS"]} />,
+    children: [
       {
-        path: ROUTES.OPERATIONS.TRANSACTIONS,
-        element: <PlaceholderPage title="Operations Transactions" />,
-      },
-      {
-        path: ROUTES.OPERATIONS.KYC,
-        element: <PlaceholderPage title="KYC Management" />,
-      },
-      {
-        path: ROUTES.OPERATIONS.FRAUD,
-        element: <PlaceholderPage title="Fraud Management" />,
-      },
-      {
-        path: ROUTES.OPERATIONS.RECONCILIATION,
-        element: <PlaceholderPage title="Reconciliation" />,
-      },
-      {
-        path: ROUTES.OPERATIONS.LEDGER,
-        element: <PlaceholderPage title="Ledger" />,
-      },
-      {
-        path: ROUTES.OPERATIONS.ADJUSTMENTS,
-        element: <PlaceholderPage title="Adjustments" />,
-      },
-      {
-        path: ROUTES.OPERATIONS.SETTINGS,
-        element: <PlaceholderPage title="Operations Settings" />,
+        path: "/ops/*",
+        element: <NotFoundPage />,
       },
     ],
   },
