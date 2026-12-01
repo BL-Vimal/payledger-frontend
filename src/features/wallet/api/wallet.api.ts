@@ -1,11 +1,16 @@
 import axios from "axios";
 import axiosInstance from "../../../infrastructure/api/axiosInstance";
 import { handleApiError } from "../../../shared/utils/handleApiError";
-import type {
-  JournalEntrySummary,
-  WalletDataResult,
-  WalletSummary,
-  WalletTransaction,
+import {
+  formatInr,
+  type JournalEntrySummary,
+  type P2pRecipient,
+  type SagaStep,
+  type SendMoneyPayload,
+  type SendMoneyResult,
+  type WalletDataResult,
+  type WalletSummary,
+  type WalletTransaction,
 } from "../types/wallet.types";
 
 const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCKS === "true";
@@ -796,4 +801,420 @@ export async function fetchWalletDashboard(
     }
     throw handleApiError(error);
   }
+}
+
+const DEFAULT_P2P_RECIPIENTS: P2pRecipient[] = [
+  {
+    id: "USR-1029",
+    walletId: "AC10029",
+    name: "Varun Gill",
+    maskedMobile: "98•••••311",
+    tier: "FULL",
+    isRecentContact: true,
+  },
+  {
+    id: "USR-1024",
+    walletId: "AC10024",
+    name: "Nandini Chatterjee",
+    maskedMobile: "98•••••412",
+    tier: "FULL",
+    isRecentContact: true,
+  },
+  {
+    id: "USR-1034",
+    walletId: "AC10034",
+    name: "Bhavna Bhatt",
+    maskedMobile: "98•••••809",
+    tier: "FULL",
+    isRecentContact: true,
+  },
+  {
+    id: "USR-1041",
+    walletId: "AC10041",
+    name: "Arjun Mehta",
+    maskedMobile: "98•••••621",
+    tier: "FULL",
+    isRecentContact: false,
+  },
+  {
+    id: "USR-1045",
+    walletId: "AC10045",
+    name: "Kavya Nair",
+    maskedMobile: "98•••••744",
+    tier: "BASIC",
+    isRecentContact: false,
+  },
+];
+
+export async function getP2pRecipients(): Promise<P2pRecipient[]> {
+  const { userId } = getActiveAuthIdentity();
+  const recipients: P2pRecipient[] = [...DEFAULT_P2P_RECIPIENTS];
+
+  if (typeof window !== "undefined") {
+    try {
+      const rawUsers = localStorage.getItem("payledger-mock-auth-users");
+      if (rawUsers) {
+        const authUsers = JSON.parse(rawUsers) as Array<{
+          id: string;
+          name: string;
+          mobile?: string;
+          role: string;
+        }>;
+        for (const u of authUsers) {
+          if (u.role === "CUSTOMER" && u.id !== userId) {
+            const walletId = buildWalletIdForUser(u.id, u.id === "USR-1001");
+            const mobile = u.mobile ?? "9800000000";
+            const maskedMobile =
+              mobile.length >= 5
+                ? `${mobile.slice(0, 2)}•••••${mobile.slice(-3)}`
+                : "98•••••000";
+            recipients.push({
+              id: u.id,
+              walletId,
+              name: u.name,
+              maskedMobile,
+              tier: "FULL",
+              isRecentContact: false,
+            });
+          }
+        }
+      }
+    } catch {
+      // Ignore parse error and use default contacts
+    }
+  }
+
+  return recipients;
+}
+
+function buildFailedP2pResult(
+  currentWallet: WalletSummary,
+  currentTxns: WalletTransaction[],
+  recipient: P2pRecipient,
+  payload: SendMoneyPayload,
+  code: string,
+  message: string
+): SendMoneyResult {
+  const txnId = `TXN${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const failedTxn: WalletTransaction = {
+    id: txnId,
+    type: "P2P",
+    direction: "DEBIT",
+    amountPaise: payload.amountPaise,
+    feePaise: 0,
+    counterpartyName: recipient.name,
+    note: payload.note?.trim() || undefined,
+    status: "FAILED",
+    failReasonCode: code,
+    failReasonMessage: message,
+    createdAt: new Date().toISOString(),
+    idempotencyKey: payload.idempotencyKey,
+    steps: [
+      {
+        label: "Validate request and limits",
+        state: "fail",
+        detail: message,
+      },
+    ],
+    journal: null,
+  };
+
+  const updatedTxns = [failedTxn, ...currentTxns];
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
+  }
+
+  return {
+    summary: currentWallet,
+    transaction: failedTxn,
+    isIdempotentReplay: false,
+  };
+}
+
+export async function sendMoneyP2P(
+  payload: SendMoneyPayload
+): Promise<SendMoneyResult> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<SendMoneyResult>(
+        "/transfers",
+        {
+          recipientId: payload.recipientId,
+          amountPaise: payload.amountPaise,
+          note: payload.note,
+          type: "P2P",
+        },
+        {
+          headers: {
+            "Idempotency-Key": payload.idempotencyKey,
+          },
+        }
+      );
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  if (payload.pin.trim() !== "1234") {
+    throw {
+      message: "Incorrect App PIN. Use 1234 in test mode.",
+      statusCode: 400,
+    };
+  }
+
+  const currentWallet = getStoredMockWallet();
+  const currentTxns = getStoredMockTransactions();
+
+  // Idempotency replay protection
+  const existingTxn = currentTxns.find(
+    (t) => t.idempotencyKey === payload.idempotencyKey
+  );
+  if (existingTxn) {
+    return {
+      summary: currentWallet,
+      transaction: existingTxn,
+      isIdempotentReplay: true,
+    };
+  }
+
+  const recipients = await getP2pRecipients();
+  const recipient = recipients.find((r) => r.id === payload.recipientId);
+  if (!recipient) {
+    throw { message: "Selected recipient was not found.", statusCode: 404 };
+  }
+
+  const { amountPaise } = payload;
+
+  if (!currentWallet.limits.p2pAllowed || currentWallet.status !== "ACTIVE") {
+    return buildFailedP2pResult(
+      currentWallet,
+      currentTxns,
+      recipient,
+      payload,
+      "KYC_REQUIRED",
+      "Full KYC needed to send money"
+    );
+  }
+
+  if (amountPaise <= 0) {
+    return buildFailedP2pResult(
+      currentWallet,
+      currentTxns,
+      recipient,
+      payload,
+      "INVALID_AMOUNT",
+      "Invalid transfer amount"
+    );
+  }
+
+  if (currentWallet.availableBalancePaise < amountPaise) {
+    return buildFailedP2pResult(
+      currentWallet,
+      currentTxns,
+      recipient,
+      payload,
+      "INSUFFICIENT_FUNDS",
+      "Insufficient balance"
+    );
+  }
+
+  if (
+    currentWallet.limits.p2pSentTodayPaise + amountPaise >
+    currentWallet.limits.p2pDailyLimitPaise
+  ) {
+    return buildFailedP2pResult(
+      currentWallet,
+      currentTxns,
+      recipient,
+      payload,
+      "LIMIT_EXCEEDED",
+      "Daily P2P limit exceeded"
+    );
+  }
+
+  if (
+    currentWallet.limits.txnCountToday >=
+    currentWallet.limits.txnCountDailyLimit
+  ) {
+    return buildFailedP2pResult(
+      currentWallet,
+      currentTxns,
+      recipient,
+      payload,
+      "LIMIT_EXCEEDED",
+      "Daily transaction count limit exceeded"
+    );
+  }
+
+  if (recipient.tier === "BASIC" && amountPaise > 1_000_000) {
+    return buildFailedP2pResult(
+      currentWallet,
+      currentTxns,
+      recipient,
+      payload,
+      "RECEIVER_CAP_EXCEEDED",
+      "Receiver's Basic tier balance cap reached"
+    );
+  }
+
+  const txnId = `TXN${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const nowIso = new Date().toISOString();
+  const formattedAmt = formatInr(amountPaise);
+  const isNewPayeeHighValue =
+    !recipient.isRecentContact && amountPaise > 1_000_000;
+
+  if (isNewPayeeHighValue) {
+    const heldSteps: SagaStep[] = [
+      {
+        label: "Validate request and limits",
+        state: "done",
+        detail: "Idempotency key accepted, limits OK",
+      },
+      {
+        label: "Place hold on funds",
+        state: "done",
+        detail: `${formattedAmt} reserved, expires in 15 min`,
+      },
+      {
+        label: "Fraud check",
+        state: "held",
+        detail: "Score 65: held for review (new payee > ₹10,000)",
+      },
+    ];
+
+    const heldTxn: WalletTransaction = {
+      id: txnId,
+      type: "P2P",
+      direction: "DEBIT",
+      amountPaise,
+      feePaise: 0,
+      counterpartyName: recipient.name,
+      note: payload.note?.trim() || undefined,
+      status: "UNDER_REVIEW",
+      createdAt: nowIso,
+      idempotencyKey: payload.idempotencyKey,
+      steps: heldSteps,
+      journal: null,
+    };
+
+    const updatedWallet: WalletSummary = {
+      ...currentWallet,
+      availableBalancePaise: currentWallet.availableBalancePaise - amountPaise,
+      heldAmountPaise: currentWallet.heldAmountPaise + amountPaise,
+      limits: {
+        ...currentWallet.limits,
+        p2pSentTodayPaise: currentWallet.limits.p2pSentTodayPaise + amountPaise,
+        txnCountToday: currentWallet.limits.txnCountToday + 1,
+      },
+      updatedAt: nowIso,
+    };
+
+    const updatedTxns = [heldTxn, ...currentTxns];
+    if (typeof window !== "undefined") {
+      localStorage.setItem(getScopedWalletKey(), JSON.stringify(updatedWallet));
+      localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
+    }
+
+    return {
+      summary: updatedWallet,
+      transaction: heldTxn,
+      isIdempotentReplay: false,
+    };
+  }
+
+  const journalId = `JE-${Math.floor(200000 + Math.random() * 100000)}`;
+  const steps: SagaStep[] = [
+    {
+      label: "Validate request and limits",
+      state: "done",
+      detail: "Idempotency key accepted, limits OK",
+    },
+    {
+      label: "Place hold on funds",
+      state: "done",
+      detail: `${formattedAmt} reserved, expires in 15 min`,
+    },
+    {
+      label: "Fraud check",
+      state: "done",
+      detail: "Score 0 (review at 60)",
+    },
+    {
+      label: "Post journal to ledger",
+      state: "done",
+      detail: `${journalId}: debits = credits = ${formattedAmt}`,
+    },
+    {
+      label: "Capture hold and complete",
+      state: "done",
+      detail: "Both parties notified",
+    },
+  ];
+
+  const journal: JournalEntrySummary = {
+    id: journalId,
+    type: "P2P_TRANSFER",
+    referenceId: txnId,
+    postedAt: nowIso,
+    lines: [
+      {
+        accountId: currentWallet.walletId,
+        accountName: currentWallet.ownerName,
+        accountType: "USER_WALLET",
+        direction: "DEBIT",
+        amountPaise,
+      },
+      {
+        accountId: recipient.walletId,
+        accountName: recipient.name,
+        accountType: "USER_WALLET",
+        direction: "CREDIT",
+        amountPaise,
+      },
+    ],
+  };
+
+  const completedTxn: WalletTransaction = {
+    id: txnId,
+    type: "P2P",
+    direction: "DEBIT",
+    amountPaise,
+    feePaise: 0,
+    counterpartyName: recipient.name,
+    note: payload.note?.trim() || undefined,
+    status: "COMPLETED",
+    createdAt: nowIso,
+    idempotencyKey: payload.idempotencyKey,
+    journalId,
+    steps,
+    journal,
+  };
+
+  const updatedWallet: WalletSummary = {
+    ...currentWallet,
+    availableBalancePaise: currentWallet.availableBalancePaise - amountPaise,
+    ledgerBalancePaise: currentWallet.ledgerBalancePaise - amountPaise,
+    limits: {
+      ...currentWallet.limits,
+      p2pSentTodayPaise: currentWallet.limits.p2pSentTodayPaise + amountPaise,
+      txnCountToday: currentWallet.limits.txnCountToday + 1,
+    },
+    updatedAt: nowIso,
+  };
+
+  const updatedTxns = [completedTxn, ...currentTxns];
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedWalletKey(), JSON.stringify(updatedWallet));
+    localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
+  }
+
+  return {
+    summary: updatedWallet,
+    transaction: completedTxn,
+    isIdempotentReplay: false,
+  };
 }
