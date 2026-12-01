@@ -3,10 +3,19 @@ import { createBrowserRouter, useNavigate } from "react-router-dom";
 import { useAuth } from "../../features/auth/hooks/useAuth";
 import LoginPage from "../../features/auth/pages/LoginPage";
 import RegisterPage from "../../features/auth/pages/RegisterPage";
+import OpsAdjustmentsPage from "../../features/operations/pages/OpsAdjustmentsPage";
+import OpsDashboardPage from "../../features/operations/pages/OpsDashboardPage";
+import OpsFraudPage from "../../features/operations/pages/OpsFraudPage";
+import OpsKycPage from "../../features/operations/pages/OpsKycPage";
+import OpsLedgerPage from "../../features/operations/pages/OpsLedgerPage";
+import OpsReconciliationPage from "../../features/operations/pages/OpsReconciliationPage";
+import OpsSettingsPage from "../../features/operations/pages/OpsSettingsPage";
+import OpsTransactionsPage from "../../features/operations/pages/OpsTransactionsPage";
 import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
 import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
+import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
 import { GuestRoute, PrivateRoute, RootRedirect } from "./PrivateRoute";
 import { ROUTES } from "./routes";
 
@@ -113,13 +122,46 @@ export const router = createBrowserRouter([
     ],
   },
 
-  // Protected Operations routes (not implemented here — shows 404)
+  // Protected Operations routes
   {
     element: <PrivateRoute allowedRoles={["OPERATIONS"]} />,
     children: [
       {
-        path: "/ops/*",
-        element: <NotFoundPage />,
+        element: <OperationsLayout />,
+        children: [
+          {
+            path: ROUTES.OPERATIONS.DASHBOARD,
+            element: <OpsDashboardPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.TRANSACTIONS,
+            element: <OpsTransactionsPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.KYC,
+            element: <OpsKycPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.FRAUD,
+            element: <OpsFraudPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.RECONCILIATION,
+            element: <OpsReconciliationPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.LEDGER,
+            element: <OpsLedgerPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.ADJUSTMENTS,
+            element: <OpsAdjustmentsPage />,
+          },
+          {
+            path: ROUTES.OPERATIONS.SETTINGS,
+            element: <OpsSettingsPage />,
+          },
+        ],
       },
     ],
   },
