@@ -377,7 +377,7 @@ function TransactionDetailModal({
 function RecentTransactions({
   transactions,
   isLoading = false,
-  ownerName = "Rohan Sharma",
+  ownerName = "Customer",
 }: RecentTransactionsProps) {
   const [selectedTx, setSelectedTx] = useState<WalletTransaction | null>(null);
 

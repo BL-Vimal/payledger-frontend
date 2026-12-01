@@ -14,16 +14,105 @@ function minutesAgoIso(minutesAgo: number): string {
   return new Date(Date.now() - minutesAgo * 60_000).toISOString();
 }
 
+function getActiveAuthIdentity(): {
+  userId: string;
+  ownerName: string;
+  maskedMobile: string;
+  isDemoRohan: boolean;
+} {
+  if (typeof window !== "undefined") {
+    try {
+      const rawUser = localStorage.getItem("payledger-auth-user");
+      if (rawUser) {
+        const authUser = JSON.parse(rawUser) as {
+          id?: string;
+          name?: string;
+          email?: string;
+        };
+        if (authUser.id && authUser.name) {
+          let maskedMobile = "98•••••507";
+          const rawUsers = localStorage.getItem("payledger-mock-auth-users");
+          if (rawUsers) {
+            const users = JSON.parse(rawUsers) as Array<{
+              id?: string;
+              mobile?: string;
+            }>;
+            const found = users.find((u) => u.id === authUser.id);
+            if (found?.mobile && found.mobile.length >= 5) {
+              maskedMobile = `${found.mobile.slice(0, 2)}•••••${found.mobile.slice(-3)}`;
+            }
+          }
+          return {
+            userId: authUser.id,
+            ownerName: authUser.name,
+            maskedMobile,
+            isDemoRohan: authUser.id === "USR-1001",
+          };
+        }
+      }
+    } catch {
+      // Fallback to demo user
+    }
+  }
+
+  return {
+    userId: "USR-1001",
+    ownerName: "Rohan Sharma",
+    maskedMobile: "98•••••507",
+    isDemoRohan: true,
+  };
+}
+
+function buildWalletIdForUser(userId: string, isDemoRohan: boolean): string {
+  if (isDemoRohan) {
+    return "AC10007";
+  }
+  const digits = userId.replace(/\D/g, "").padStart(5, "1").slice(-5);
+  return `AC${digits}`;
+}
+
 /**
  * Fictional sample data matching the PayLedger HTML prototype (screen C1)
  * for offline frontend development before backend services are live.
  */
 function buildMockWalletSummary(): WalletSummary {
+  const { userId, ownerName, maskedMobile, isDemoRohan } =
+    getActiveAuthIdentity();
+  const walletId = buildWalletIdForUser(userId, isDemoRohan);
+
+  if (!isDemoRohan) {
+    return {
+      walletId,
+      accountCode: "2100",
+      ownerName,
+      maskedMobile,
+      currency: "INR",
+      tier: "FULL",
+      tierLabel: "Full KYC",
+      status: "ACTIVE",
+      kycStatus: "APPROVED",
+      availableBalancePaise: 0,
+      ledgerBalancePaise: 0,
+      heldAmountPaise: 0,
+      limits: {
+        balanceCapPaise: 20_000_000, // ₹2,00,000
+        monthlyLoadLimitPaise: 20_000_000, // ₹2,00,000
+        monthlyLoadedPaise: 0,
+        p2pDailyLimitPaise: 5_000_000, // ₹50,000
+        p2pSentTodayPaise: 0,
+        txnCountDailyLimit: 20,
+        txnCountToday: 0,
+        p2pAllowed: true,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   return {
-    walletId: "AC10007",
+    walletId,
     accountCode: "2100",
-    ownerName: "Rohan Sharma",
-    maskedMobile: "98•••••507",
+    ownerName,
+    maskedMobile,
     currency: "INR",
     tier: "FULL",
     tierLabel: "Full KYC",
@@ -426,12 +515,31 @@ function isOfflineNetworkError(error: unknown): boolean {
 const STORAGE_WALLET_KEY = "payledger-mock-wallet-summary";
 const STORAGE_TXNS_KEY = "payledger-mock-wallet-txns";
 
+function getScopedWalletKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return isDemoRohan ? STORAGE_WALLET_KEY : `${STORAGE_WALLET_KEY}:${userId}`;
+}
+
+function getScopedTxnsKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return isDemoRohan ? STORAGE_TXNS_KEY : `${STORAGE_TXNS_KEY}:${userId}`;
+}
+
 export function getStoredMockWallet(): WalletSummary {
+  const storageKey = getScopedWalletKey();
+  const { ownerName, maskedMobile } = getActiveAuthIdentity();
+
   if (typeof window !== "undefined") {
-    const raw = localStorage.getItem(STORAGE_WALLET_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       try {
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw) as WalletSummary;
+        if (parsed.ownerName !== ownerName) {
+          const synced = { ...parsed, ownerName, maskedMobile };
+          localStorage.setItem(storageKey, JSON.stringify(synced));
+          return synced;
+        }
+        return parsed;
       } catch {
         // fallback
       }
@@ -439,14 +547,17 @@ export function getStoredMockWallet(): WalletSummary {
   }
   const initial = buildMockWalletSummary();
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_WALLET_KEY, JSON.stringify(initial));
+    localStorage.setItem(storageKey, JSON.stringify(initial));
   }
   return initial;
 }
 
 export function getStoredMockTransactions(): WalletTransaction[] {
+  const storageKey = getScopedTxnsKey();
+  const { isDemoRohan } = getActiveAuthIdentity();
+
   if (typeof window !== "undefined") {
-    const raw = localStorage.getItem(STORAGE_TXNS_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -461,7 +572,7 @@ export function getStoredMockTransactions(): WalletTransaction[] {
             return t;
           });
           if (migrated) {
-            localStorage.setItem(STORAGE_TXNS_KEY, JSON.stringify(cleaned));
+            localStorage.setItem(storageKey, JSON.stringify(cleaned));
           }
           return cleaned;
         }
@@ -470,9 +581,9 @@ export function getStoredMockTransactions(): WalletTransaction[] {
       }
     }
   }
-  const initial = buildMockRecentTransactions();
+  const initial = isDemoRohan ? buildMockRecentTransactions() : [];
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_TXNS_KEY, JSON.stringify(initial));
+    localStorage.setItem(storageKey, JSON.stringify(initial));
   }
   return initial;
 }
@@ -527,7 +638,7 @@ export async function addMoneyToWallet(
     direction: "CREDIT",
     amountPaise,
     feePaise: 0,
-    counterpartyName: currentWallet.ownerName,
+    counterpartyName: "Added from bank (test mode)",
     status: "COMPLETED",
     createdAt: new Date().toISOString(),
     idempotencyKey: `topup-${orderId ?? txnId}`,
@@ -568,8 +679,8 @@ export async function addMoneyToWallet(
           amountPaise,
         },
         {
-          accountId: "AC10007",
-          accountName: "Rohan Sharma",
+          accountId: currentWallet.walletId,
+          accountName: currentWallet.ownerName,
           accountType: "USER_WALLET",
           direction: "CREDIT",
           amountPaise,
@@ -581,8 +692,8 @@ export async function addMoneyToWallet(
   const updatedTxns = [newTxn, ...currentTxns];
 
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_WALLET_KEY, JSON.stringify(updatedWallet));
-    localStorage.setItem(STORAGE_TXNS_KEY, JSON.stringify(updatedTxns));
+    localStorage.setItem(getScopedWalletKey(), JSON.stringify(updatedWallet));
+    localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
   }
 
   return { summary: updatedWallet, transaction: newTxn };

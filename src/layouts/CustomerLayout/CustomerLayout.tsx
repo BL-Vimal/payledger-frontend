@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useTheme } from "../../app/providers/ThemeContext";
 import { ROUTES } from "../../app/router/routes";
+import { useAuth } from "../../features/auth/hooks/useAuth";
 
 interface NavItem {
   to: string;
@@ -156,8 +157,14 @@ const NAV_ITEMS: NavItem[] = [
 
 function CustomerLayout() {
   const [navOpen, setNavOpen] = useState(false);
-  const [viewAs, setViewAs] = useState<"customer" | "operations">("customer");
   const { theme, setTheme } = useTheme();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate(ROUTES.AUTH.LOGIN, { replace: true });
+  };
 
   return (
     <div
@@ -232,25 +239,29 @@ function CustomerLayout() {
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-xs">
-            <span style={{ color: "var(--ink-2)" }}>View as</span>
-            <select
-              aria-label="View as"
-              value={viewAs}
-              onChange={(e) =>
-                setViewAs(e.target.value as "customer" | "operations")
-              }
-              className="min-h-[36px] rounded-md border px-2.5 py-1 text-[13px]"
-              style={{
-                borderColor: "var(--line-2)",
-                backgroundColor: "var(--surface)",
-                color: "var(--ink)",
-              }}
-            >
-              <option value="customer">Customer (Rohan Sharma)</option>
-              <option value="operations">Operations (Neha Iyer)</option>
-            </select>
-          </label>
+          <div
+            className="hidden sm:flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs"
+            style={{
+              borderColor: "var(--line)",
+              backgroundColor: "var(--surface-2)",
+            }}
+          >
+            <span className="font-semibold">{user?.name ?? "Customer"}</span>
+            <span style={{ color: "var(--ink-3)" }}>· Customer</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="min-h-[36px] rounded-md border px-3 py-1 text-xs font-semibold cursor-pointer transition hover:bg-[var(--surface-2)]"
+            style={{
+              borderColor: "var(--line-2)",
+              backgroundColor: "var(--surface)",
+              color: "var(--ink)",
+            }}
+          >
+            Sign out
+          </button>
 
           <button
             type="button"
