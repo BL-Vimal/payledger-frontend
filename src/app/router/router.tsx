@@ -4,6 +4,7 @@ import { useAuth } from "../../features/auth/hooks/useAuth";
 import LoginPage from "../../features/auth/pages/LoginPage";
 import RegisterPage from "../../features/auth/pages/RegisterPage";
 import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
+import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
 import { GuestRoute, PrivateRoute, RootRedirect } from "./PrivateRoute";
@@ -90,6 +91,10 @@ export const router = createBrowserRouter([
           {
             path: ROUTES.CUSTOMER.ADD_MONEY,
             element: <AddMoneyPage />,
+          },
+          {
+            path: ROUTES.CUSTOMER.SEND_MONEY,
+            element: <SendMoneyPage />,
           },
           {
             path: ROUTES.CUSTOMER.TRANSACTIONS,

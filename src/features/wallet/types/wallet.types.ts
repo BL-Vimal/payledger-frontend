@@ -121,6 +121,29 @@ export interface WalletDataResult {
   isFallbackData: boolean;
 }
 
+export interface P2pRecipient {
+  id: string;
+  walletId: string;
+  name: string;
+  maskedMobile: string;
+  tier: WalletTierCode;
+  isRecentContact: boolean;
+}
+
+export interface SendMoneyPayload {
+  recipientId: string;
+  amountPaise: number;
+  note?: string;
+  idempotencyKey: string;
+  pin: string;
+}
+
+export interface SendMoneyResult {
+  summary: WalletSummary;
+  transaction: WalletTransaction;
+  isIdempotentReplay: boolean;
+}
+
 export const FAILURE_REASON_LABELS: Record<string, string> = {
   INSUFFICIENT_FUNDS: "Insufficient balance",
   LIMIT_EXCEEDED: "Daily limit exceeded",
