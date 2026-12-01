@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createBrowserRouter, Navigate } from "react-router-dom";
+import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
 import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
@@ -47,6 +48,10 @@ export const router = createBrowserRouter([
       {
         path: ROUTES.CUSTOMER.WALLET,
         element: <WalletPage />,
+      },
+      {
+        path: ROUTES.CUSTOMER.ADD_MONEY,
+        element: <AddMoneyPage />,
       },
       {
         path: ROUTES.CUSTOMER.TRANSACTIONS,
