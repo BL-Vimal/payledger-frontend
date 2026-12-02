@@ -1,22 +1,24 @@
 import { useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { UserRole } from "../../../shared/types/auth";
-import { loginUser } from "../api/auth.api";
+import type { AuthRealmSelector } from "../../../shared/types/auth";
+import { signinUser } from "../api/auth.api";
 import type { LoginLocationState } from "../types/auth.types";
 import { getDashboardRouteForRole, useAuth } from "./useAuth";
 
 const STORAGE_AUTH_TOKEN_KEY = "payledger-auth-token";
+const STORAGE_REFRESH_TOKEN_KEY = "payledger-refresh-token";
 
 export interface UseLoginReturn {
-  email: string;
-  setEmail: (value: string) => void;
+  username: string;
+  setUsername: (value: string) => void;
   password: string;
   setPassword: (value: string) => void;
+  realm: AuthRealmSelector;
+  setRealm: (realm: AuthRealmSelector) => void;
   errorMsg: string | null;
   successBanner: string | null;
   isSubmitting: boolean;
   handleSubmit: (e: FormEvent) => Promise<void>;
-  handleDemoLogin: (role: UserRole) => Promise<void>;
   clearMessages: () => void;
 }
 
@@ -27,12 +29,12 @@ function extractErrorMessage(err: unknown): string {
       return msg;
     }
   }
-  return "Unable to sign in. Please try again.";
+  return "Unable to sign in. Please check your credentials and try again.";
 }
 
 /**
- * Custom hook managing customer and operations login state, validation,
- * and role-based post-login redirection.
+ * Custom hook managing Keycloak-backed Sign In state, realm selection
+ * (`customer` vs `staff`), and role-based post-login redirection.
  */
 export function useLogin(): UseLoginReturn {
   const navigate = useNavigate();
@@ -41,10 +43,11 @@ export function useLogin(): UseLoginReturn {
 
   const locationState = (location.state as LoginLocationState | null) ?? null;
 
-  const [email, setEmail] = useState<string>(
-    locationState?.registeredEmail ?? ""
+  const [username, setUsername] = useState<string>(
+    locationState?.registeredUsername ?? ""
   );
   const [password, setPassword] = useState<string>("");
+  const [realm, setRealm] = useState<AuthRealmSelector>("customer");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(
     locationState?.successMessage ?? null
@@ -55,23 +58,32 @@ export function useLogin(): UseLoginReturn {
     setErrorMsg(null);
   };
 
-  const performLogin = async (loginEmail: string, loginPassword: string) => {
+  const performSignin = async (
+    loginUsername: string,
+    loginPassword: string,
+    targetRealm: AuthRealmSelector
+  ) => {
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
-      const response = await loginUser({
-        email: loginEmail,
+      const session = await signinUser({
+        username: loginUsername,
         password: loginPassword,
+        realm: targetRealm,
       });
 
       if (typeof window !== "undefined") {
-        localStorage.setItem(STORAGE_AUTH_TOKEN_KEY, response.token);
+        localStorage.setItem(STORAGE_AUTH_TOKEN_KEY, session.accessToken);
+        if (session.refreshToken) {
+          localStorage.setItem(STORAGE_REFRESH_TOKEN_KEY, session.refreshToken);
+        } else {
+          localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
+        }
       }
-      setUser(response.user);
+      setUser(session.user);
 
-      // Route based on whether the authenticated user is Customer or Operations
-      const targetRoute = getDashboardRouteForRole(response.user.role);
+      const targetRoute = getDashboardRouteForRole(session.user.role);
       navigate(targetRoute, { replace: true });
     } catch (err) {
       setSuccessBanner(null);
@@ -84,36 +96,31 @@ export function useLogin(): UseLoginReturn {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
-      setErrorMsg("Please enter a valid email address.");
+    const trimmedUsername = username.trim();
+    if (!trimmedUsername) {
+      setErrorMsg("Username is required.");
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMsg("Password must be at least 6 characters.");
+    if (!password) {
+      setErrorMsg("Password is required.");
       return;
     }
 
-    await performLogin(trimmedEmail, password);
-  };
-
-  const handleDemoLogin = async (role: UserRole) => {
-    const demoEmail =
-      role === "OPERATIONS" ? "neha@payledger.in" : "rohan@payledger.in";
-    await performLogin(demoEmail, "password123");
+    await performSignin(trimmedUsername, password, realm);
   };
 
   return {
-    email,
-    setEmail,
+    username,
+    setUsername,
     password,
     setPassword,
+    realm,
+    setRealm,
     errorMsg,
     successBanner,
     isSubmitting,
     handleSubmit,
-    handleDemoLogin,
     clearMessages,
   };
 }

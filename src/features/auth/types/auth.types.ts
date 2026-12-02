@@ -1,30 +1,60 @@
-import type { AuthUser, UserRole } from "../../../shared/types/auth";
+import type {
+  AuthRealmSelector,
+  AuthUser,
+  CustomerSignupRole,
+} from "../../../shared/types/auth";
 
-export interface LoginPayload {
-  email: string;
+/** Mirrors backend {@code com.bridgelabz.payledger.dto.SigninRequest}. */
+export interface SigninRequest {
+  username: string;
   password: string;
+  realm: AuthRealmSelector;
 }
 
-export interface RegisterPayload {
+/** Mirrors backend {@code com.bridgelabz.payledger.dto.SigninResponse}. */
+export interface SigninResponse {
+  accessToken: string;
+  refreshToken: string | null;
+  tokenType: string;
+  expiresIn: number;
+  realm: string;
+  username: string;
+}
+
+/** Mirrors backend {@code com.bridgelabz.payledger.dto.SignupRequest}. */
+export interface SignupRequest {
+  username: string;
+  email: string;
+  mobile: string;
+  firstName: string;
+  lastName: string;
+  password: string;
+  role: CustomerSignupRole;
+}
+
+/** Mirrors backend {@code com.bridgelabz.payledger.dto.SignupResponse}. */
+export interface SignupResponse {
+  id: number;
+  keycloakUserId: string;
+  username: string;
   name: string;
   email: string;
   mobile: string;
-  password: string;
-  role: UserRole;
+  tierCode: string;
+  kycStatus: string;
+  status: string;
+  realm: string;
+  role: string;
 }
 
-export interface AuthResponse {
+export interface AuthSessionResult {
   user: AuthUser;
-  token: string;
-}
-
-export interface RegisterResponse {
-  user: AuthUser;
-  message: string;
+  accessToken: string;
+  refreshToken: string | null;
 }
 
 export interface LoginLocationState {
-  registeredEmail?: string;
+  registeredUsername?: string;
   successMessage?: string;
   from?: { pathname: string };
 }

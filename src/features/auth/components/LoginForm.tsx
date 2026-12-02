@@ -1,30 +1,37 @@
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
-import type { UserRole } from "../../../shared/types/auth";
+import type { AuthRealmSelector } from "../../../shared/types/auth";
 
 export interface LoginFormProps {
-  email: string;
+  username: string;
   password: string;
+  realm: AuthRealmSelector;
   errorMsg: string | null;
   successBanner: string | null;
   isSubmitting: boolean;
-  onEmailChange: (value: string) => void;
+  onUsernameChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
+  onRealmChange: (realm: AuthRealmSelector) => void;
   onSubmit: (e: FormEvent) => Promise<void>;
-  onDemoLogin: (role: UserRole) => Promise<void>;
 }
 
+const REALM_OPTIONS: { value: AuthRealmSelector; label: string }[] = [
+  { value: "customer", label: "Customer Portal" },
+  { value: "staff", label: "Staff / Operations" },
+];
+
 export function LoginForm({
-  email,
+  username,
   password,
+  realm,
   errorMsg,
   successBanner,
   isSubmitting,
-  onEmailChange,
+  onUsernameChange,
   onPasswordChange,
+  onRealmChange,
   onSubmit,
-  onDemoLogin,
 }: LoginFormProps) {
   return (
     <div className="space-y-4">
@@ -59,14 +66,40 @@ export function LoginForm({
       )}
 
       <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5 text-xs font-semibold">
+          <span>Portal realm</span>
+          <div className="grid grid-cols-2 gap-2">
+            {REALM_OPTIONS.map((option) => {
+              const selected = realm === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => onRealmChange(option.value)}
+                  className="rounded-md border px-3 py-2 text-xs font-semibold cursor-pointer transition"
+                  style={{
+                    borderColor: selected ? "var(--primary)" : "var(--line-2)",
+                    backgroundColor: selected
+                      ? "var(--primary-soft)"
+                      : "var(--surface-2)",
+                    color: selected ? "var(--primary)" : "var(--ink)",
+                  }}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <label className="flex flex-col gap-1.5 text-xs font-semibold">
-          <span>Email address</span>
+          <span>Username</span>
           <input
-            type="email"
-            value={email}
-            onChange={(e) => onEmailChange(e.target.value)}
-            placeholder="you@example.com"
-            autoComplete="email"
+            type="text"
+            value={username}
+            onChange={(e) => onUsernameChange(e.target.value)}
+            placeholder="e.g. rohan_sharma"
+            autoComplete="username"
             required
             className="w-full rounded-md border px-3 py-2.5 text-sm font-normal"
             style={{
@@ -107,54 +140,6 @@ export function LoginForm({
           {isSubmitting ? "Signing in..." : "Sign in"}
         </button>
       </form>
-
-      <div className="pt-2">
-        <div className="relative flex items-center py-2">
-          <div
-            className="flex-grow border-t"
-            style={{ borderColor: "var(--line)" }}
-          />
-          <span
-            className="mx-3 shrink-0 text-[11px] font-medium uppercase tracking-wider"
-            style={{ color: "var(--ink-3)" }}
-          >
-            Quick test login
-          </span>
-          <div
-            className="flex-grow border-t"
-            style={{ borderColor: "var(--line)" }}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => void onDemoLogin("CUSTOMER")}
-            className="rounded-md border px-3 py-2 text-xs font-semibold cursor-pointer transition hover:bg-[var(--primary-soft)] disabled:opacity-60"
-            style={{
-              borderColor: "var(--line-2)",
-              backgroundColor: "var(--surface-2)",
-              color: "var(--ink)",
-            }}
-          >
-            Customer (Rohan)
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => void onDemoLogin("OPERATIONS")}
-            className="rounded-md border px-3 py-2 text-xs font-semibold cursor-pointer transition hover:bg-[var(--primary-soft)] disabled:opacity-60"
-            style={{
-              borderColor: "var(--line-2)",
-              backgroundColor: "var(--surface-2)",
-              color: "var(--ink)",
-            }}
-          >
-            Operations (Neha)
-          </button>
-        </div>
-      </div>
 
       <p
         className="m-0 pt-2 text-center text-xs"

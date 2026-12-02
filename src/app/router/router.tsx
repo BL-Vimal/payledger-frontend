@@ -16,7 +16,7 @@ import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
 import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
-import { GuestRoute, PrivateRoute, RootRedirect } from "./PrivateRoute";
+import { PrivateRoute, RootRedirect } from "./PrivateRoute";
 import { ROUTES } from "./routes";
 
 function PlaceholderPage({ title }: { title: string }) {
@@ -71,19 +71,22 @@ export const router = createBrowserRouter([
     element: <RootRedirect />,
   },
 
-  // Public / Guest auth routes
+  // Public auth routes (accessible to anyone)
   {
-    element: <GuestRoute />,
-    children: [
-      {
-        path: ROUTES.AUTH.LOGIN,
-        element: <LoginPage />,
-      },
-      {
-        path: ROUTES.AUTH.REGISTER,
-        element: <RegisterPage />,
-      },
-    ],
+    path: ROUTES.AUTH.LOGIN,
+    element: <LoginPage />,
+  },
+  {
+    path: ROUTES.AUTH.REGISTER,
+    element: <RegisterPage />,
+  },
+  {
+    path: "/login",
+    element: <LoginPage />,
+  },
+  {
+    path: "/register",
+    element: <RegisterPage />,
   },
 
   // Protected Customer routes
