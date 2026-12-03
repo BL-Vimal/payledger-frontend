@@ -1,10 +1,11 @@
-import { useState } from "react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { AuthUser } from "../../../shared/types/auth";
+import { isJwtExpired } from "../utils/jwt";
 import { AuthContext } from "./AuthContext";
 
 const STORAGE_AUTH_USER_KEY = "payledger-auth-user";
 const STORAGE_AUTH_TOKEN_KEY = "payledger-auth-token";
+const STORAGE_REFRESH_TOKEN_KEY = "payledger-refresh-token";
 
 interface AuthProviderProps {
   children: ReactNode;
@@ -14,14 +15,29 @@ function getInitialUser(): AuthUser | null {
   if (typeof window === "undefined") {
     return null;
   }
-  const raw = localStorage.getItem(STORAGE_AUTH_USER_KEY);
-  if (!raw) {
+
+  const rawUser = localStorage.getItem(STORAGE_AUTH_USER_KEY);
+  const token = localStorage.getItem(STORAGE_AUTH_TOKEN_KEY);
+  if (!rawUser || !token) {
+    localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+    localStorage.removeItem(STORAGE_AUTH_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
     return null;
   }
+
+  if (isJwtExpired(token)) {
+    localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+    localStorage.removeItem(STORAGE_AUTH_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
+    return null;
+  }
+
   try {
-    return JSON.parse(raw) as AuthUser;
+    return JSON.parse(rawUser) as AuthUser;
   } catch {
     localStorage.removeItem(STORAGE_AUTH_USER_KEY);
+    localStorage.removeItem(STORAGE_AUTH_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
     return null;
   }
 }
@@ -40,6 +56,7 @@ function AuthProvider({ children }: AuthProviderProps) {
       } else {
         localStorage.removeItem(STORAGE_AUTH_USER_KEY);
         localStorage.removeItem(STORAGE_AUTH_TOKEN_KEY);
+        localStorage.removeItem(STORAGE_REFRESH_TOKEN_KEY);
       }
     }
   };

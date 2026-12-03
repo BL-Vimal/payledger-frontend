@@ -1,155 +1,74 @@
-import axios from "axios";
 import axiosInstance from "../../../infrastructure/api/axiosInstance";
-import type { AuthUser } from "../../../shared/types/auth";
 import { handleApiError } from "../../../shared/utils/handleApiError";
 import type {
-  AuthResponse,
-  LoginPayload,
-  RegisterPayload,
-  RegisterResponse,
+  AuthSessionResult,
+  SigninRequest,
+  SigninResponse,
+  SignupRequest,
+  SignupResponse,
 } from "../types/auth.types";
+import { buildAuthUserFromSignin } from "../utils/jwt";
 
-const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCKS === "true";
-const STORAGE_USERS_KEY = "payledger-mock-auth-users";
+/**
+ * Authenticates the user against {@code POST /api/v1/auth/signin} on the backend.
+ */
+export async function signinUser(
+  payload: SigninRequest
+): Promise<AuthSessionResult> {
+  try {
+    const response = await axiosInstance.post<SigninResponse>("/auth/signin", {
+      username: payload.username.trim(),
+      password: payload.password,
+      realm: payload.realm,
+    });
 
-interface StoredMockUser extends AuthUser {
-  mobile: string;
-  password: string;
-}
-
-const DEFAULT_MOCK_USERS: StoredMockUser[] = [
-  {
-    id: "USR-1001",
-    name: "Rohan Sharma",
-    email: "rohan@payledger.in",
-    mobile: "9876543210",
-    password: "password123",
-    role: "CUSTOMER",
-  },
-  {
-    id: "USR-2001",
-    name: "Neha Iyer",
-    email: "neha@payledger.in",
-    mobile: "9876500001",
-    password: "password123",
-    role: "OPERATIONS",
-  },
-];
-
-function isOfflineNetworkError(error: unknown): boolean {
-  if (!axios.isAxiosError(error)) {
-    return false;
-  }
-  return !error.response;
-}
-
-function getStoredMockUsers(): StoredMockUser[] {
-  if (typeof window !== "undefined") {
-    const raw = localStorage.getItem(STORAGE_USERS_KEY);
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as unknown;
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed as StoredMockUser[];
-        }
-      } catch {
-        // Fallback to seed users
-      }
+    const data = response.data;
+    if (!data?.accessToken) {
+      throw {
+        message: "Sign in succeeded, but no access token was returned.",
+        statusCode: 500,
+      };
     }
-    localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(DEFAULT_MOCK_USERS));
-  }
-  return DEFAULT_MOCK_USERS;
-}
 
-function saveMockUsers(users: StoredMockUser[]): void {
-  if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_USERS_KEY, JSON.stringify(users));
-  }
-}
+    const user = buildAuthUserFromSignin(
+      data.accessToken,
+      data.username || payload.username.trim(),
+      data.realm || payload.realm
+    );
 
-function toPublicUser(user: StoredMockUser): AuthUser {
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-  };
-}
-
-export async function loginUser(payload: LoginPayload): Promise<AuthResponse> {
-  if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.post<AuthResponse>(
-        "/auth/login",
-        payload
-      );
-      return response.data;
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
-    }
-  }
-
-  const normalizedEmail = payload.email.trim().toLowerCase();
-  const users = getStoredMockUsers();
-  const matched = users.find(
-    (u) => u.email.toLowerCase() === normalizedEmail
-  );
-
-  if (!matched || matched.password !== payload.password) {
-    throw {
-      message: "Invalid email or password.",
-      statusCode: 401,
+    return {
+      user,
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken ?? null,
     };
+  } catch (error) {
+    throw handleApiError(error);
   }
-
-  return {
-    user: toPublicUser(matched),
-    token: `mock-jwt-${matched.id}-${Date.now()}`,
-  };
 }
 
-export async function registerUser(
-  payload: RegisterPayload
-): Promise<RegisterResponse> {
-  if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.post<RegisterResponse>(
-        "/auth/register",
-        payload
-      );
-      return response.data;
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
-    }
-  }
-
-  const normalizedEmail = payload.email.trim().toLowerCase();
-  const users = getStoredMockUsers();
-
-  if (users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-    throw {
-      message: "An account with this email already exists.",
-      statusCode: 409,
-    };
-  }
-
-  const newUser: StoredMockUser = {
-    id: `USR-${Math.floor(1000 + Math.random() * 9000)}`,
-    name: payload.name.trim(),
-    email: normalizedEmail,
+/**
+ * Registers a customer/merchant against {@code POST /api/v1/auth/signup} on the backend.
+ */
+export async function signupUser(
+  payload: SignupRequest
+): Promise<SignupResponse> {
+  const cleanPayload: SignupRequest = {
+    username: payload.username.trim(),
+    email: payload.email.trim().toLowerCase(),
     mobile: payload.mobile.trim(),
+    firstName: payload.firstName.trim(),
+    lastName: payload.lastName.trim(),
     password: payload.password,
     role: payload.role,
   };
 
-  saveMockUsers([...users, newUser]);
-
-  return {
-    user: toPublicUser(newUser),
-    message: "Account registered successfully. Please sign in.",
-  };
+  try {
+    const response = await axiosInstance.post<SignupResponse>(
+      "/auth/signup",
+      cleanPayload
+    );
+    return response.data;
+  } catch (error) {
+    throw handleApiError(error);
+  }
 }

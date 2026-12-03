@@ -1,41 +1,51 @@
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
-import type { UserRole } from "../../../shared/types/auth";
+import type { CustomerSignupRole } from "../../../shared/types/auth";
 
 export interface RegisterFormProps {
-  name: string;
+  firstName: string;
+  lastName: string;
+  username: string;
   email: string;
   mobile: string;
   password: string;
   confirmPassword: string;
-  role: UserRole;
+  role: CustomerSignupRole;
   errorMsg: string | null;
   isSubmitting: boolean;
-  onNameChange: (value: string) => void;
+  onFirstNameChange: (value: string) => void;
+  onLastNameChange: (value: string) => void;
+  onUsernameChange: (value: string) => void;
   onEmailChange: (value: string) => void;
   onMobileChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
   onConfirmPasswordChange: (value: string) => void;
-  onRoleChange: (role: UserRole) => void;
+  onRoleChange: (role: CustomerSignupRole) => void;
   onSubmit: (e: FormEvent) => Promise<void>;
 }
 
-const ROLE_OPTIONS: { value: UserRole; label: string; hint: string }[] = [
+const ROLE_OPTIONS: {
+  value: CustomerSignupRole;
+  label: string;
+  hint: string;
+}[] = [
   {
     value: "CUSTOMER",
     label: "Customer",
-    hint: "Access wallet, add money & transactions",
+    hint: "Personal wallet, add money & P2P transfers",
   },
   {
-    value: "OPERATIONS",
-    label: "Operations",
-    hint: "Staff portal for KYC, fraud & ledger",
+    value: "MERCHANT",
+    label: "Merchant",
+    hint: "Accept merchant QR & wallet payments",
   },
 ];
 
 export function RegisterForm({
-  name,
+  firstName,
+  lastName,
+  username,
   email,
   mobile,
   password,
@@ -43,7 +53,9 @@ export function RegisterForm({
   role,
   errorMsg,
   isSubmitting,
-  onNameChange,
+  onFirstNameChange,
+  onLastNameChange,
+  onUsernameChange,
   onEmailChange,
   onMobileChange,
   onPasswordChange,
@@ -69,14 +81,56 @@ export function RegisterForm({
       )}
 
       <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3.5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs font-semibold">
+            <span>First name</span>
+            <input
+              type="text"
+              value={firstName}
+              onChange={(e) => onFirstNameChange(e.target.value)}
+              placeholder="Rohan"
+              maxLength={100}
+              autoComplete="given-name"
+              required
+              className="w-full rounded-md border px-3 py-2 text-sm font-normal"
+              style={{
+                borderColor: "var(--line-2)",
+                backgroundColor: "var(--surface-2)",
+                color: "var(--ink)",
+              }}
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-xs font-semibold">
+            <span>Last name</span>
+            <input
+              type="text"
+              value={lastName}
+              onChange={(e) => onLastNameChange(e.target.value)}
+              placeholder="Sharma"
+              maxLength={100}
+              autoComplete="family-name"
+              required
+              className="w-full rounded-md border px-3 py-2 text-sm font-normal"
+              style={{
+                borderColor: "var(--line-2)",
+                backgroundColor: "var(--surface-2)",
+                color: "var(--ink)",
+              }}
+            />
+          </label>
+        </div>
+
         <label className="flex flex-col gap-1.5 text-xs font-semibold">
-          <span>Full name</span>
+          <span>Username</span>
           <input
             type="text"
-            value={name}
-            onChange={(e) => onNameChange(e.target.value)}
-            placeholder="e.g. Rohan Sharma"
-            autoComplete="name"
+            value={username}
+            onChange={(e) => onUsernameChange(e.target.value)}
+            placeholder="rohan_sharma (3-64 characters)"
+            minLength={3}
+            maxLength={64}
+            autoComplete="username"
             required
             className="w-full rounded-md border px-3 py-2 text-sm font-normal"
             style={{
@@ -111,7 +165,7 @@ export function RegisterForm({
             type="tel"
             value={mobile}
             onChange={(e) => onMobileChange(e.target.value)}
-            placeholder="10-digit mobile number"
+            placeholder="10 digits starting with 6-9"
             inputMode="numeric"
             maxLength={10}
             required
@@ -163,7 +217,9 @@ export function RegisterForm({
               type="password"
               value={password}
               onChange={(e) => onPasswordChange(e.target.value)}
-              placeholder="Min. 6 characters"
+              placeholder="Min. 8 characters"
+              minLength={8}
+              maxLength={128}
               autoComplete="new-password"
               required
               className="w-full rounded-md border px-3 py-2 text-sm font-normal"
@@ -182,6 +238,8 @@ export function RegisterForm({
               value={confirmPassword}
               onChange={(e) => onConfirmPasswordChange(e.target.value)}
               placeholder="Re-enter password"
+              minLength={8}
+              maxLength={128}
               autoComplete="new-password"
               required
               className="w-full rounded-md border px-3 py-2 text-sm font-normal"

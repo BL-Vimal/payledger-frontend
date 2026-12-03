@@ -1,4 +1,5 @@
 import DataTable, { type DataTableColumn } from "../components/DataTable";
+import { UserLifecycleCard } from "../components/UserLifecycleCard";
 import { useOperations } from "../context/OperationsContext";
 import {
   RULES,
@@ -146,16 +147,22 @@ function OpsSettingsPage() {
       </div>
 
       {settingsTab === "tiers" ? (
-        <section className="ops-card">
-          <div className="ops-card-h">
-            <h3>Tiers and limits</h3>
-          </div>
-          <DataTable columns={TIER_COLUMNS} rows={tierRows} />
-          <p className="ops-card-f">
-            Sample defaults from the SRS; compliance to confirm before any
-            real-money use. Changes are versioned and audit-logged.
-          </p>
-        </section>
+        <>
+          <section className="ops-card">
+            <div className="ops-card-h">
+              <h3>Tiers and limits</h3>
+            </div>
+            <DataTable columns={TIER_COLUMNS} rows={tierRows} />
+            <p className="ops-card-f">
+              Sample defaults from the SRS; compliance to confirm before any
+              real-money use. Changes are versioned and audit-logged.
+            </p>
+          </section>
+
+          <div style={{ height: "16px" }} />
+
+          <UserLifecycleCard />
+        </>
       ) : (
         <>
           <section className="ops-card">

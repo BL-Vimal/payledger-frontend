@@ -4,39 +4,44 @@ import { useLogin } from "../hooks/useLogin";
 
 function LoginPage() {
   const {
-    email,
-    setEmail,
+    username,
+    setUsername,
     password,
     setPassword,
+    realm,
+    setRealm,
     errorMsg,
     successBanner,
     isSubmitting,
     handleSubmit,
-    handleDemoLogin,
     clearMessages,
   } = useLogin();
 
   return (
     <AuthShell
       title="Sign in to PayLedger"
-      subtitle="Enter your credentials to access your Customer Wallet or Operations portal."
+      subtitle="Select your portal realm and sign in with your Keycloak username and password."
     >
       <LoginForm
-        email={email}
+        username={username}
         password={password}
+        realm={realm}
         errorMsg={errorMsg}
         successBanner={successBanner}
         isSubmitting={isSubmitting}
-        onEmailChange={(val) => {
-          setEmail(val);
+        onUsernameChange={(val) => {
+          setUsername(val);
           clearMessages();
         }}
         onPasswordChange={(val) => {
           setPassword(val);
           clearMessages();
         }}
+        onRealmChange={(nextRealm) => {
+          setRealm(nextRealm);
+          clearMessages();
+        }}
         onSubmit={handleSubmit}
-        onDemoLogin={handleDemoLogin}
       />
     </AuthShell>
   );

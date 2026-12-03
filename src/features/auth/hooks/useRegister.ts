@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
-import type { UserRole } from "../../../shared/types/auth";
-import { registerUser } from "../api/auth.api";
+import type { CustomerSignupRole } from "../../../shared/types/auth";
+import { signupUser } from "../api/auth.api";
 
 export interface UseRegisterReturn {
-  name: string;
-  setName: (value: string) => void;
+  firstName: string;
+  setFirstName: (value: string) => void;
+  lastName: string;
+  setLastName: (value: string) => void;
+  username: string;
+  setUsername: (value: string) => void;
   email: string;
   setEmail: (value: string) => void;
   mobile: string;
@@ -15,13 +19,16 @@ export interface UseRegisterReturn {
   setPassword: (value: string) => void;
   confirmPassword: string;
   setConfirmPassword: (value: string) => void;
-  role: UserRole;
-  setRole: (role: UserRole) => void;
+  role: CustomerSignupRole;
+  setRole: (role: CustomerSignupRole) => void;
   errorMsg: string | null;
   isSubmitting: boolean;
   handleSubmit: (e: FormEvent) => Promise<void>;
   clearError: () => void;
 }
+
+const MOBILE_REGEX = /^[6-9][0-9]{9}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function extractErrorMessage(err: unknown): string {
   if (typeof err === "object" && err !== null && "message" in err) {
@@ -34,18 +41,20 @@ function extractErrorMessage(err: unknown): string {
 }
 
 /**
- * Custom hook managing user registration, validation, and automatic
- * redirection to the Login page upon successful signup.
+ * Custom hook managing customer/merchant signup validation matching
+ * backend {@code SignupRequest} constraints and automatic redirect to Sign In.
  */
 export function useRegister(): UseRegisterReturn {
   const navigate = useNavigate();
 
-  const [name, setName] = useState<string>("");
+  const [firstName, setFirstName] = useState<string>("");
+  const [lastName, setLastName] = useState<string>("");
+  const [username, setUsername] = useState<string>("");
   const [email, setEmail] = useState<string>("");
   const [mobile, setMobile] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
-  const [role, setRole] = useState<UserRole>("CUSTOMER");
+  const [role, setRole] = useState<CustomerSignupRole>("CUSTOMER");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -56,27 +65,39 @@ export function useRegister(): UseRegisterReturn {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim().toLowerCase();
-    const trimmedMobile = mobile.trim();
+    const cleanFirst = firstName.trim();
+    const cleanLast = lastName.trim();
+    const cleanUsername = username.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanMobile = mobile.trim();
 
-    if (trimmedName.length < 2) {
-      setErrorMsg("Please enter your full name.");
+    if (!cleanFirst || cleanFirst.length > 100) {
+      setErrorMsg("First name is required (max 100 characters).");
       return;
     }
 
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+    if (!cleanLast || cleanLast.length > 100) {
+      setErrorMsg("Last name is required (max 100 characters).");
+      return;
+    }
+
+    if (cleanUsername.length < 3 || cleanUsername.length > 64) {
+      setErrorMsg("Username must be between 3 and 64 characters.");
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
       setErrorMsg("Please enter a valid email address.");
       return;
     }
 
-    if (!/^\d{10}$/.test(trimmedMobile)) {
-      setErrorMsg("Please enter a valid 10-digit mobile number.");
+    if (!MOBILE_REGEX.test(cleanMobile)) {
+      setErrorMsg("Mobile must be a 10-digit number starting with 6-9.");
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMsg("Password must be at least 6 characters.");
+    if (password.length < 8 || password.length > 128) {
+      setErrorMsg("Password must be between 8 and 128 characters.");
       return;
     }
 
@@ -89,20 +110,22 @@ export function useRegister(): UseRegisterReturn {
     setErrorMsg(null);
 
     try {
-      const result = await registerUser({
-        name: trimmedName,
-        email: trimmedEmail,
-        mobile: trimmedMobile,
+      const result = await signupUser({
+        firstName: cleanFirst,
+        lastName: cleanLast,
+        username: cleanUsername,
+        email: cleanEmail,
+        mobile: cleanMobile,
         password,
         role,
       });
 
-      // Automatically redirect to the Login page after registration
       navigate(ROUTES.AUTH.LOGIN, {
         replace: true,
         state: {
-          registeredEmail: result.user.email,
-          successMessage: "Account created! Sign in with your email and password.",
+          registeredUsername: result.username,
+          successMessage:
+            "Account created! Sign in with your username and password.",
         },
       });
     } catch (err) {
@@ -113,8 +136,12 @@ export function useRegister(): UseRegisterReturn {
   };
 
   return {
-    name,
-    setName,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    username,
+    setUsername,
     email,
     setEmail,
     mobile,

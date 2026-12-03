@@ -4,8 +4,12 @@ import { useRegister } from "../hooks/useRegister";
 
 function RegisterPage() {
   const {
-    name,
-    setName,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    username,
+    setUsername,
     email,
     setEmail,
     mobile,
@@ -25,10 +29,12 @@ function RegisterPage() {
   return (
     <AuthShell
       title="Create your account"
-      subtitle="Register as a Customer or Operations user. You will be redirected to Sign In once registered."
+      subtitle="Register in the PayLedger customer realm. You will be redirected to Sign In once created."
     >
       <RegisterForm
-        name={name}
+        firstName={firstName}
+        lastName={lastName}
+        username={username}
         email={email}
         mobile={mobile}
         password={password}
@@ -36,8 +42,16 @@ function RegisterPage() {
         role={role}
         errorMsg={errorMsg}
         isSubmitting={isSubmitting}
-        onNameChange={(val) => {
-          setName(val);
+        onFirstNameChange={(val) => {
+          setFirstName(val);
+          clearError();
+        }}
+        onLastNameChange={(val) => {
+          setLastName(val);
+          clearError();
+        }}
+        onUsernameChange={(val) => {
+          setUsername(val);
           clearError();
         }}
         onEmailChange={(val) => {

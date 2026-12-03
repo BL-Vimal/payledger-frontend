@@ -39,10 +39,15 @@ function getActiveAuthIdentity(): {
           const rawUsers = localStorage.getItem("payledger-mock-auth-users");
           if (rawUsers) {
             const users = JSON.parse(rawUsers) as Array<{
-              id?: string;
+              id?: string | number;
+              keycloakUserId?: string;
               mobile?: string;
             }>;
-            const found = users.find((u) => u.id === authUser.id);
+            const found = users.find(
+              (u) =>
+                u.keycloakUserId === authUser.id ||
+                String(u.id) === authUser.id
+            );
             if (found?.mobile && found.mobile.length >= 5) {
               maskedMobile = `${found.mobile.slice(0, 2)}•••••${found.mobile.slice(-3)}`;
             }
@@ -514,7 +519,8 @@ function isOfflineNetworkError(error: unknown): boolean {
   if (!axios.isAxiosError(error)) {
     return false;
   }
-  return !error.response;
+  // Fall back to local mock store when server is offline or wallet endpoints return 404
+  return !error.response || error.response.status === 404;
 }
 
 const STORAGE_WALLET_KEY = "payledger-mock-wallet-summary";
@@ -855,21 +861,26 @@ export async function getP2pRecipients(): Promise<P2pRecipient[]> {
       const rawUsers = localStorage.getItem("payledger-mock-auth-users");
       if (rawUsers) {
         const authUsers = JSON.parse(rawUsers) as Array<{
-          id: string;
+          id: string | number;
+          keycloakUserId?: string;
           name: string;
           mobile?: string;
           role: string;
         }>;
         for (const u of authUsers) {
-          if (u.role === "CUSTOMER" && u.id !== userId) {
-            const walletId = buildWalletIdForUser(u.id, u.id === "USR-1001");
+          const resolvedId = u.keycloakUserId ?? String(u.id);
+          if (u.role === "CUSTOMER" && resolvedId !== userId) {
+            const walletId = buildWalletIdForUser(
+              resolvedId,
+              resolvedId === "USR-1001"
+            );
             const mobile = u.mobile ?? "9800000000";
             const maskedMobile =
               mobile.length >= 5
                 ? `${mobile.slice(0, 2)}•••••${mobile.slice(-3)}`
                 : "98•••••000";
             recipients.push({
-              id: u.id,
+              id: resolvedId,
               walletId,
               name: u.name,
               maskedMobile,

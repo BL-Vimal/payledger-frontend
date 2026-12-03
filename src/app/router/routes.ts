@@ -2,8 +2,8 @@ export const ROUTES = {
   ROOT: "/",
 
   AUTH: {
-    LOGIN: "/login",
-    REGISTER: "/register",
+    LOGIN: "/signin",
+    REGISTER: "/signup",
   },
 
   CUSTOMER: {
