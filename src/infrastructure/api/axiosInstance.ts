@@ -12,8 +12,7 @@ const axiosInstance = axios.create({
 const PUBLIC_AUTH_PATHS = [
   "/auth/signin",
   "/auth/signup",
-  "/auth/login",
-  "/auth/register",
+ 
 ];
 
 axiosInstance.interceptors.request.use((config) => {
