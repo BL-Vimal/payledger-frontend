@@ -144,6 +144,27 @@ export interface SendMoneyResult {
   isIdempotentReplay: boolean;
 }
 
+export interface MerchantPayee {
+  id: string;
+  walletId: string;
+  name: string;
+  category: string;
+  mdrBps: number; // Basis points (e.g. 150 = 1.5%)
+  qrPayload: string;
+}
+
+export interface PayMerchantPayload {
+  merchantId: string;
+  amountPaise: number;
+  idempotencyKey: string;
+  pin: string;
+}
+
+export interface PayMerchantResult {
+  summary: WalletSummary;
+  transaction: WalletTransaction;
+}
+
 export const FAILURE_REASON_LABELS: Record<string, string> = {
   INSUFFICIENT_FUNDS: "Insufficient balance",
   LIMIT_EXCEEDED: "Daily limit exceeded",
