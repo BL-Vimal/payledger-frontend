@@ -10,6 +10,7 @@ export const ROUTES = {
     WALLET: "/wallet",
     ADD_MONEY: "/wallet/add",
     SEND_MONEY: "/wallet/send",
+    PAY_MERCHANT: "/wallet/pay",
     TRANSACTIONS: "/transactions",
     STATEMENTS: "/statements",
     PROFILE: "/profile",

@@ -4,7 +4,11 @@ import { handleApiError } from "../../../shared/utils/handleApiError";
 import {
   formatInr,
   type JournalEntrySummary,
+  type JournalPostingLine,
+  type MerchantPayee,
   type P2pRecipient,
+  type PayMerchantPayload,
+  type PayMerchantResult,
   type SagaStep,
   type SendMoneyPayload,
   type SendMoneyResult,
@@ -1227,5 +1231,323 @@ export async function sendMoneyP2P(
     summary: updatedWallet,
     transaction: completedTxn,
     isIdempotentReplay: false,
+  };
+}
+
+const DEFAULT_MERCHANTS: MerchantPayee[] = [
+  {
+    id: "M701",
+    walletId: "AC10047",
+    name: "Campus Canteen",
+    category: "Food",
+    mdrBps: 0,
+    qrPayload: "pl://pay/M701",
+  },
+  {
+    id: "M702",
+    walletId: "AC10048",
+    name: "BookNook Stationers",
+    category: "Stationery",
+    mdrBps: 0,
+    qrPayload: "pl://pay/M702",
+  },
+  {
+    id: "M703",
+    walletId: "AC10049",
+    name: "Metro Mart",
+    category: "Grocery",
+    mdrBps: 150,
+    qrPayload: "pl://pay/M703",
+  },
+  {
+    id: "M704",
+    walletId: "AC10050",
+    name: "QuickCab Rides",
+    category: "Mobility",
+    mdrBps: 100,
+    qrPayload: "pl://pay/M704",
+  },
+  {
+    id: "M705",
+    walletId: "AC10051",
+    name: "Kettle & Cup Café",
+    category: "Food",
+    mdrBps: 0,
+    qrPayload: "pl://pay/M705",
+  },
+  {
+    id: "M706",
+    walletId: "AC10052",
+    name: "PixelPlay Arcade",
+    category: "Gaming",
+    mdrBps: 200,
+    qrPayload: "pl://pay/M706",
+  },
+];
+
+export async function getMerchants(): Promise<MerchantPayee[]> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<MerchantPayee[]>("/merchants");
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+  return DEFAULT_MERCHANTS;
+}
+
+function buildFailedMerchantResult(
+  currentWallet: WalletSummary,
+  currentTxns: WalletTransaction[],
+  merchant: MerchantPayee,
+  payload: PayMerchantPayload,
+  code: string,
+  message: string
+): PayMerchantResult {
+  const txnId = `TXN${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const failedTxn: WalletTransaction = {
+    id: txnId,
+    type: "MERCHANT",
+    direction: "DEBIT",
+    amountPaise: payload.amountPaise,
+    feePaise: 0,
+    counterpartyName: merchant.name,
+    status: "FAILED",
+    failReasonCode: code,
+    failReasonMessage: message,
+    createdAt: new Date().toISOString(),
+    idempotencyKey: payload.idempotencyKey,
+    steps: [
+      {
+        label: "Validate request and limits",
+        state: "fail",
+        detail: message,
+      },
+    ],
+    journal: null,
+  };
+
+  const updatedTxns = [failedTxn, ...currentTxns];
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
+  }
+
+  return {
+    summary: currentWallet,
+    transaction: failedTxn,
+  };
+}
+
+export async function payMerchant(
+  payload: PayMerchantPayload
+): Promise<PayMerchantResult> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<PayMerchantResult>(
+        "/transfers",
+        {
+          merchantId: payload.merchantId,
+          amountPaise: payload.amountPaise,
+          type: "MERCHANT",
+        },
+        {
+          headers: {
+            "Idempotency-Key": payload.idempotencyKey,
+          },
+        }
+      );
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  if (payload.pin.trim() !== "1234") {
+    throw {
+      message: "Incorrect App PIN. Use 1234 in test mode.",
+      statusCode: 400,
+    };
+  }
+
+  const currentWallet = getStoredMockWallet();
+  const currentTxns = getStoredMockTransactions();
+
+  const existingTxn = currentTxns.find(
+    (t) => t.idempotencyKey === payload.idempotencyKey
+  );
+  if (existingTxn) {
+    return {
+      summary: currentWallet,
+      transaction: existingTxn,
+    };
+  }
+
+  const merchants = await getMerchants();
+  const merchant = merchants.find((m) => m.id === payload.merchantId);
+  if (!merchant) {
+    throw { message: "Selected merchant was not found.", statusCode: 404 };
+  }
+
+  const { amountPaise } = payload;
+
+  if (currentWallet.status !== "ACTIVE") {
+    return buildFailedMerchantResult(
+      currentWallet,
+      currentTxns,
+      merchant,
+      payload,
+      "ACCOUNT_FROZEN",
+      "Wallet is not active for outgoing payments"
+    );
+  }
+
+  if (amountPaise <= 0) {
+    return buildFailedMerchantResult(
+      currentWallet,
+      currentTxns,
+      merchant,
+      payload,
+      "INVALID_AMOUNT",
+      "Invalid payment amount"
+    );
+  }
+
+  if (currentWallet.availableBalancePaise < amountPaise) {
+    return buildFailedMerchantResult(
+      currentWallet,
+      currentTxns,
+      merchant,
+      payload,
+      "INSUFFICIENT_FUNDS",
+      "Insufficient balance"
+    );
+  }
+
+  if (
+    currentWallet.limits.txnCountToday >=
+    currentWallet.limits.txnCountDailyLimit
+  ) {
+    return buildFailedMerchantResult(
+      currentWallet,
+      currentTxns,
+      merchant,
+      payload,
+      "LIMIT_EXCEEDED",
+      "Daily transaction count limit exceeded"
+    );
+  }
+
+  const feePaise = Math.round((amountPaise * merchant.mdrBps) / 10000);
+  const netMerchantPaise = amountPaise - feePaise;
+
+  const txnId = `TXN${Math.floor(10000000 + Math.random() * 90000000)}`;
+  const journalId = `JE-${Math.floor(200000 + Math.random() * 100000)}`;
+  const nowIso = new Date().toISOString();
+  const formattedAmt = formatInr(amountPaise);
+
+  const steps: SagaStep[] = [
+    {
+      label: "Validate request and limits",
+      state: "done",
+      detail: "Idempotency key accepted, limits OK",
+    },
+    {
+      label: "Place hold on funds",
+      state: "done",
+      detail: `${formattedAmt} reserved`,
+    },
+    {
+      label: "Fraud check",
+      state: "done",
+      detail: "Score 0 (review at 60)",
+    },
+    {
+      label: "Post journal to ledger",
+      state: "done",
+      detail: `${journalId}: debits = credits = ${formattedAmt}`,
+    },
+    {
+      label: "Capture hold and complete",
+      state: "done",
+      detail: "Both parties notified",
+    },
+  ];
+
+  const journalLines: JournalPostingLine[] = [
+    {
+      accountId: currentWallet.walletId,
+      accountName: currentWallet.ownerName,
+      accountType: "USER_WALLET",
+      direction: "DEBIT",
+      amountPaise,
+    },
+    {
+      accountId: merchant.walletId,
+      accountName: merchant.name,
+      accountType: "MERCHANT",
+      direction: "CREDIT",
+      amountPaise: netMerchantPaise,
+    },
+  ];
+
+  if (feePaise > 0) {
+    journalLines.push({
+      accountId: "AC10005",
+      accountName: "Fee income (MDR)",
+      accountType: "FEE_INCOME",
+      direction: "CREDIT",
+      amountPaise: feePaise,
+    });
+  }
+
+  const journal: JournalEntrySummary = {
+    id: journalId,
+    type: "MERCHANT_PAYMENT",
+    referenceId: txnId,
+    postedAt: nowIso,
+    lines: journalLines,
+  };
+
+  const completedTxn: WalletTransaction = {
+    id: txnId,
+    type: "MERCHANT",
+    direction: "DEBIT",
+    amountPaise,
+    feePaise,
+    counterpartyName: merchant.name,
+    status: "COMPLETED",
+    createdAt: nowIso,
+    idempotencyKey: payload.idempotencyKey,
+    journalId,
+    steps,
+    journal,
+  };
+
+  const updatedWallet: WalletSummary = {
+    ...currentWallet,
+    availableBalancePaise: currentWallet.availableBalancePaise - amountPaise,
+    ledgerBalancePaise: currentWallet.ledgerBalancePaise - amountPaise,
+    limits: {
+      ...currentWallet.limits,
+      txnCountToday: currentWallet.limits.txnCountToday + 1,
+    },
+    updatedAt: nowIso,
+  };
+
+  const updatedTxns = [completedTxn, ...currentTxns];
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedWalletKey(), JSON.stringify(updatedWallet));
+    localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
+  }
+
+  return {
+    summary: updatedWallet,
+    transaction: completedTxn,
   };
 }

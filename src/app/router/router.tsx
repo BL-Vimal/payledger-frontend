@@ -12,6 +12,7 @@ import OpsReconciliationPage from "../../features/operations/pages/OpsReconcilia
 import OpsSettingsPage from "../../features/operations/pages/OpsSettingsPage";
 import OpsTransactionsPage from "../../features/operations/pages/OpsTransactionsPage";
 import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
+import PayMerchantPage from "../../features/wallet/pages/PayMerchantPage";
 import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
@@ -107,6 +108,10 @@ export const router = createBrowserRouter([
           {
             path: ROUTES.CUSTOMER.SEND_MONEY,
             element: <SendMoneyPage />,
+          },
+          {
+            path: ROUTES.CUSTOMER.PAY_MERCHANT,
+            element: <PayMerchantPage />,
           },
           {
             path: ROUTES.CUSTOMER.TRANSACTIONS,
