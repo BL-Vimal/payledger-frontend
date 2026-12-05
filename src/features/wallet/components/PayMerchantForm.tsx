@@ -262,7 +262,7 @@ export function PayMerchantForm({
         </form>
 
         <p className="mt-4 mb-0 text-xs" style={{ color: "var(--ink-3)" }}>
-          Prototype PIN: 1234.
+        
         </p>
       </section>
     </>
