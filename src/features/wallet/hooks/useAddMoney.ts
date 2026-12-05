@@ -1,4 +1,6 @@
 import { useState } from "react";
+import env from "../../../app/config/env";
+import { openRazorpayTestCheckout } from "../../../infrastructure/payments/razorpay";
 import { addMoneyToWallet } from "../api/wallet.api";
 import { useWallet } from "./useWallet";
 import { formatInrWhole } from "../types/wallet.types";
@@ -13,6 +15,8 @@ export interface UseAddMoneyReturn {
   setAmountInput: (val: string) => void;
   errorMsg: string | null;
   setErrorMsg: (msg: string | null) => void;
+  checkoutError: string | null;
+  failureReason: string | null;
   orderId: string;
   paymentId: string;
   eventId: string;
@@ -20,12 +24,18 @@ export interface UseAddMoneyReturn {
   wallet: WalletSummary | undefined;
   isLoading: boolean;
   isError: boolean;
+  isOpeningGateway: boolean;
+  awaitingExternalLink: boolean;
+  hasRazorpayKey: boolean;
+  razorpayTestUrl: string;
   remainingMonthlyLoad: number;
   remainingCap: number;
   duplicatesCount: number;
   replayMessage: string | null;
   handleChipClick: (amount: number) => void;
   handleFormSubmit: (e: React.FormEvent) => void;
+  handleRazorpayTestPay: () => Promise<void>;
+  handleConfirmExternalPayment: () => void;
   handleSimulatePayment: (success: boolean) => void;
   handleReplayWebhook: () => void;
   handleReset: () => void;
@@ -43,6 +53,11 @@ export function useAddMoney(): UseAddMoneyReturn {
   const [step, setStep] = useState<TopupStep>("form");
   const [amountInput, setAmountInput] = useState<string>("1000");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
+  const [isOpeningGateway, setIsOpeningGateway] = useState<boolean>(false);
+  const [awaitingExternalLink, setAwaitingExternalLink] =
+    useState<boolean>(false);
 
   // Transaction identifiers generated during the add money flow
   const [orderId, setOrderId] = useState<string>("");
@@ -60,6 +75,31 @@ export function useAddMoney(): UseAddMoneyReturn {
   const remainingCap = limits
     ? Math.max(0, limits.balanceCapPaise - ledgerBalancePaise)
     : 0;
+
+  const hasRazorpayKey = Boolean(env.razorpayKeyId);
+  const razorpayTestUrl = env.razorpayTestUrl;
+
+  const completePayment = (
+    resolvedPaymentId?: string,
+    resolvedOrderId?: string
+  ) => {
+    const finalPayId = resolvedPaymentId || paymentId;
+    const finalOrderId = resolvedOrderId || orderId;
+    if (resolvedPaymentId) setPaymentId(resolvedPaymentId);
+    if (resolvedOrderId) setOrderId(resolvedOrderId);
+
+    setIsOpeningGateway(false);
+    setAwaitingExternalLink(false);
+    setStep("wait");
+
+    setTimeout(() => {
+      void (async () => {
+        await addMoneyToWallet(confirmedPaise, finalOrderId, finalPayId);
+        await refreshWallet();
+        setStep("success");
+      })();
+    }, 1500);
+  };
 
   const handleChipClick = (amount: number) => {
     setAmountInput(String(amount));
@@ -96,6 +136,9 @@ export function useAddMoney(): UseAddMoneyReturn {
     }
 
     setErrorMsg(null);
+    setCheckoutError(null);
+    setFailureReason(null);
+    setAwaitingExternalLink(false);
     setConfirmedPaise(paise);
     setOrderId(generateId("order"));
     setPaymentId(generateId("pay"));
@@ -103,21 +146,74 @@ export function useAddMoney(): UseAddMoneyReturn {
     setStep("checkout");
   };
 
-  const handleSimulatePayment = (success: boolean) => {
-    if (!success) {
-      setStep("failed");
+  const handleRazorpayTestPay = async () => {
+    setCheckoutError(null);
+
+    if (env.razorpayKeyId) {
+      setIsOpeningGateway(true);
+      const opened = await openRazorpayTestCheckout(
+        {
+          key: env.razorpayKeyId,
+          amount: confirmedPaise,
+          currency: "INR",
+          name: "PayLedger",
+          description: "Wallet top-up (Test Mode)",
+          prefill: {
+            name: wallet?.ownerName,
+          },
+          theme: {
+            color: "#1565C0",
+          },
+          handler: (response) => {
+            completePayment(
+              response.razorpay_payment_id,
+              response.razorpay_order_id
+            );
+          },
+          modal: {
+            ondismiss: () => {
+              setIsOpeningGateway(false);
+            },
+          },
+        },
+        (reason) => {
+          setIsOpeningGateway(false);
+          setFailureReason(reason);
+          setStep("failed");
+        }
+      );
+
+      if (!opened) {
+        setIsOpeningGateway(false);
+        setCheckoutError(
+          "Could not load Razorpay Checkout script (checkout.razorpay.com). Check your network connection."
+        );
+      }
       return;
     }
 
-    setStep("wait");
-    // Simulate gateway webhook processing and credit wallet
-    setTimeout(() => {
-      void (async () => {
-        await addMoneyToWallet(confirmedPaise, orderId, paymentId);
-        await refreshWallet();
-        setStep("success");
-      })();
-    }, 1500);
+    if (env.razorpayTestUrl) {
+      window.open(env.razorpayTestUrl, "_blank", "noopener,noreferrer");
+      setAwaitingExternalLink(true);
+      return;
+    }
+
+    setCheckoutError(
+      "Razorpay test mode is not configured. Set VITE_RAZORPAY_KEY_ID (rzp_test_...) or VITE_RAZORPAY_TEST_URL in .env."
+    );
+  };
+
+  const handleConfirmExternalPayment = () => {
+    completePayment();
+  };
+
+  const handleSimulatePayment = (success: boolean) => {
+    if (!success) {
+      setFailureReason("The gateway declined the test payment");
+      setStep("failed");
+      return;
+    }
+    completePayment();
   };
 
   const handleReplayWebhook = () => {
@@ -131,6 +227,10 @@ export function useAddMoney(): UseAddMoneyReturn {
     setStep("form");
     setAmountInput("1000");
     setErrorMsg(null);
+    setCheckoutError(null);
+    setFailureReason(null);
+    setIsOpeningGateway(false);
+    setAwaitingExternalLink(false);
     setDuplicatesCount(0);
     setReplayMessage(null);
   };
@@ -142,6 +242,8 @@ export function useAddMoney(): UseAddMoneyReturn {
     setAmountInput,
     errorMsg,
     setErrorMsg,
+    checkoutError,
+    failureReason,
     orderId,
     paymentId,
     eventId,
@@ -149,12 +251,18 @@ export function useAddMoney(): UseAddMoneyReturn {
     wallet,
     isLoading,
     isError,
+    isOpeningGateway,
+    awaitingExternalLink,
+    hasRazorpayKey,
+    razorpayTestUrl,
     remainingMonthlyLoad,
     remainingCap,
     duplicatesCount,
     replayMessage,
     handleChipClick,
     handleFormSubmit,
+    handleRazorpayTestPay,
+    handleConfirmExternalPayment,
     handleSimulatePayment,
     handleReplayWebhook,
     handleReset,

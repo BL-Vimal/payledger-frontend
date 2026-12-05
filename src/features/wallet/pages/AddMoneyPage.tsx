@@ -10,6 +10,8 @@ function AddMoneyPage() {
     setAmountInput,
     errorMsg,
     setErrorMsg,
+    checkoutError,
+    failureReason,
     orderId,
     paymentId,
     eventId,
@@ -17,10 +19,16 @@ function AddMoneyPage() {
     wallet,
     isLoading,
     isError,
+    isOpeningGateway,
+    awaitingExternalLink,
+    hasRazorpayKey,
+    razorpayTestUrl,
     duplicatesCount,
     replayMessage,
     handleChipClick,
     handleFormSubmit,
+    handleRazorpayTestPay,
+    handleConfirmExternalPayment,
     handleSimulatePayment,
     handleReplayWebhook,
     handleReset,
@@ -128,21 +136,73 @@ function AddMoneyPage() {
               PayLedger wallet top-up for <b>{wallet.ownerName}</b>
             </p>
 
+            {checkoutError && (
+              <div
+                role="alert"
+                className="mb-4 rounded-md border p-2.5 text-xs font-semibold"
+                style={{
+                  backgroundColor:
+                    "color-mix(in srgb, var(--bad) 10%, var(--surface))",
+                  borderColor: "var(--bad)",
+                  color: "var(--bad)",
+                }}
+              >
+                {checkoutError}
+              </div>
+            )}
+
+            {!hasRazorpayKey && !razorpayTestUrl && (
+              <div
+                className="mb-4 rounded-md border p-2.5 text-xs"
+                style={{
+                  backgroundColor:
+                    "color-mix(in srgb, var(--warn) 12%, var(--surface))",
+                  borderColor: "var(--warn)",
+                  color: "var(--warn)",
+                }}
+              >
+                Configure <code>VITE_RAZORPAY_KEY_ID</code> (<code>rzp_test_...</code>) or{" "}
+                <code>VITE_RAZORPAY_TEST_URL</code> in <code>.env</code> to launch the live
+                Razorpay test checkout page.
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() => handleSimulatePayment(true)}
-                className="rounded-md px-4 py-2 text-xs font-semibold cursor-pointer"
+                disabled={isOpeningGateway}
+                onClick={() => void handleRazorpayTestPay()}
+                className="rounded-md px-4 py-2 text-xs font-semibold cursor-pointer disabled:opacity-60"
                 style={{
                   backgroundColor: "var(--primary)",
                   color: "var(--primary-ink)",
                 }}
               >
-                Pay with test card (success)
+                {isOpeningGateway
+                  ? "Opening Razorpay..."
+                  : razorpayTestUrl && !hasRazorpayKey
+                    ? "Open Razorpay test link"
+                    : "Pay with Razorpay (Test Mode)"}
               </button>
+
+              {awaitingExternalLink && (
+                <button
+                  type="button"
+                  onClick={handleConfirmExternalPayment}
+                  className="rounded-md border px-4 py-2 text-xs font-semibold cursor-pointer"
+                  style={{
+                    borderColor: "var(--ok)",
+                    color: "var(--ok)",
+                    backgroundColor: "transparent",
+                  }}
+                >
+                  I completed Razorpay test payment
+                </button>
+              )}
 
               <button
                 type="button"
+                disabled={isOpeningGateway}
                 onClick={() => handleSimulatePayment(false)}
                 className="rounded-md border px-4 py-2 text-xs font-semibold cursor-pointer"
                 style={{
@@ -156,6 +216,7 @@ function AddMoneyPage() {
 
               <button
                 type="button"
+                disabled={isOpeningGateway}
                 onClick={handleReset}
                 className="rounded-md border px-3 py-2 text-xs font-semibold cursor-pointer"
                 style={{
@@ -597,7 +658,7 @@ function AddMoneyPage() {
                 Payment failed
               </h2>
               <p className="mt-1 mb-0 text-xs" style={{ color: "var(--bad)" }}>
-                The gateway declined the test payment
+                {failureReason ?? "The gateway declined the test payment"}
               </p>
             </div>
           </div>
