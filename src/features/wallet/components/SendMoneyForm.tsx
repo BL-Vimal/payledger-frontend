@@ -60,36 +60,50 @@ export function SendMoneyForm({
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
             <span>To</span>
-            <select
-              value={recipientId}
-              onChange={(e) => onRecipientChange(e.target.value)}
-              className="w-full rounded-md border px-3 py-2.5 text-sm font-medium"
-              style={{
-                borderColor: "var(--line-2)",
-                backgroundColor: "var(--surface-2)",
-                color: "var(--ink)",
-              }}
-            >
-              {recentContacts.length > 0 && (
-                <optgroup label="Recent contacts">
-                  {recentContacts.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name} · {person.maskedMobile}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {otherUsers.length > 0 && (
-                <optgroup label="Other PayLedger users (new payee)">
-                  {otherUsers.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.name} · {person.maskedMobile}
-                      {person.tier === "BASIC" ? " · Basic" : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+            {recipients.length === 0 ? (
+              <div
+                className="rounded-md border px-3 py-2.5 text-xs font-normal"
+                style={{
+                  borderColor: "var(--line-2)",
+                  backgroundColor: "var(--surface-2)",
+                  color: "var(--ink-2)",
+                }}
+              >
+                No other logged-in or registered customer accounts found yet.
+                Sign in or register another customer account first so their name
+                appears here.
+              </div>
+            ) : (
+              <select
+                value={recipientId}
+                onChange={(e) => onRecipientChange(e.target.value)}
+                className="w-full rounded-md border px-3 py-2.5 text-sm font-medium"
+                style={{
+                  borderColor: "var(--line-2)",
+                  backgroundColor: "var(--surface-2)",
+                  color: "var(--ink)",
+                }}
+              >
+                {recentContacts.length > 0 && (
+                  <optgroup label="Recent contacts">
+                    {recentContacts.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.name} · {person.maskedMobile}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherUsers.length > 0 && (
+                  <optgroup label="Signed-in / Registered PayLedger users">
+                    {otherUsers.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.name} · {person.maskedMobile}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            )}
           </label>
 
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
@@ -173,7 +187,8 @@ export function SendMoneyForm({
           <div className="pt-1">
             <button
               type="submit"
-              className="rounded-md px-5 py-2.5 text-[13px] font-semibold cursor-pointer transition"
+              disabled={recipients.length === 0}
+              className="rounded-md px-5 py-2.5 text-[13px] font-semibold cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: "var(--primary)",
                 color: "var(--primary-ink)",

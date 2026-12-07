@@ -14,6 +14,7 @@ import OpsTransactionsPage from "../../features/operations/pages/OpsTransactions
 import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
 import PayMerchantPage from "../../features/wallet/pages/PayMerchantPage";
 import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
+import TransactionsPage from "../../features/wallet/pages/TransactionsPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
 import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
@@ -115,7 +116,7 @@ export const router = createBrowserRouter([
           },
           {
             path: ROUTES.CUSTOMER.TRANSACTIONS,
-            element: <PlaceholderPage title="Customer Transactions" />,
+            element: <TransactionsPage />,
           },
           {
             path: ROUTES.CUSTOMER.STATEMENTS,

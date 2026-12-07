@@ -23,6 +23,41 @@ function minutesAgoIso(minutesAgo: number): string {
   return new Date(Date.now() - minutesAgo * 60_000).toISOString();
 }
 
+const KNOWN_USERS_KEY = "payledger-known-users";
+
+interface StoredUserLookupRecord {
+  id?: string | number;
+  keycloakUserId?: string;
+  username?: string;
+  name?: string;
+  mobile?: string;
+  role?: string;
+}
+
+function maskMobileNumber(
+  mobile?: string,
+  fallback = "98•••••507"
+): string {
+  if (mobile && mobile.length >= 5) {
+    return `${mobile.slice(0, 2)}•••••${mobile.slice(-3)}`;
+  }
+  return fallback;
+}
+
+function readStoredUsersList(storageKey: string): StoredUserLookupRecord[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredUserLookupRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 function getActiveAuthIdentity(): {
   userId: string;
   ownerName: string;
@@ -39,27 +74,19 @@ function getActiveAuthIdentity(): {
           email?: string;
         };
         if (authUser.id && authUser.name) {
-          let maskedMobile = "98•••••507";
-          const rawUsers = localStorage.getItem("payledger-mock-auth-users");
-          if (rawUsers) {
-            const users = JSON.parse(rawUsers) as Array<{
-              id?: string | number;
-              keycloakUserId?: string;
-              mobile?: string;
-            }>;
-            const found = users.find(
-              (u) =>
-                u.keycloakUserId === authUser.id ||
-                String(u.id) === authUser.id
-            );
-            if (found?.mobile && found.mobile.length >= 5) {
-              maskedMobile = `${found.mobile.slice(0, 2)}•••••${found.mobile.slice(-3)}`;
-            }
-          }
+          const allKnownUsers = [
+            ...readStoredUsersList(KNOWN_USERS_KEY),
+            ...readStoredUsersList("payledger-mock-auth-users"),
+          ];
+          const found = allKnownUsers.find(
+            (u) =>
+              u.keycloakUserId === authUser.id ||
+              String(u.id ?? "") === authUser.id
+          );
           return {
             userId: authUser.id,
             ownerName: authUser.name,
-            maskedMobile,
+            maskedMobile: maskMobileNumber(found?.mobile),
             isDemoRohan: authUser.id === "USR-1001",
           };
         }
@@ -85,13 +112,13 @@ function buildWalletIdForUser(userId: string, isDemoRohan: boolean): string {
   return `AC${digits}`;
 }
 
-/**
- * Fictional sample data matching the PayLedger HTML prototype (screen C1)
- * for offline frontend development before backend services are live.
- */
-function buildMockWalletSummary(): WalletSummary {
-  const { userId, ownerName, maskedMobile, isDemoRohan } =
-    getActiveAuthIdentity();
+function buildMockWalletSummaryForUser(identity: {
+  userId: string;
+  ownerName: string;
+  maskedMobile: string;
+  isDemoRohan: boolean;
+}): WalletSummary {
+  const { userId, ownerName, maskedMobile, isDemoRohan } = identity;
   const walletId = buildWalletIdForUser(userId, isDemoRohan);
 
   if (!isDemoRohan) {
@@ -147,6 +174,14 @@ function buildMockWalletSummary(): WalletSummary {
     },
     updatedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Fictional sample data matching the PayLedger HTML prototype (screen C1)
+ * for offline frontend development before backend services are live.
+ */
+function buildMockWalletSummary(): WalletSummary {
+  return buildMockWalletSummaryForUser(getActiveAuthIdentity());
 }
 
 function buildMockRecentTransactions(): WalletTransaction[] {
@@ -530,14 +565,28 @@ function isOfflineNetworkError(error: unknown): boolean {
 const STORAGE_WALLET_KEY = "payledger-mock-wallet-summary";
 const STORAGE_TXNS_KEY = "payledger-mock-wallet-txns";
 
+function getScopedWalletKeyForUser(
+  userId: string,
+  isDemoRohan: boolean
+): string {
+  return isDemoRohan ? STORAGE_WALLET_KEY : `${STORAGE_WALLET_KEY}:${userId}`;
+}
+
+function getScopedTxnsKeyForUser(
+  userId: string,
+  isDemoRohan: boolean
+): string {
+  return isDemoRohan ? STORAGE_TXNS_KEY : `${STORAGE_TXNS_KEY}:${userId}`;
+}
+
 function getScopedWalletKey(): string {
   const { userId, isDemoRohan } = getActiveAuthIdentity();
-  return isDemoRohan ? STORAGE_WALLET_KEY : `${STORAGE_WALLET_KEY}:${userId}`;
+  return getScopedWalletKeyForUser(userId, isDemoRohan);
 }
 
 function getScopedTxnsKey(): string {
   const { userId, isDemoRohan } = getActiveAuthIdentity();
-  return isDemoRohan ? STORAGE_TXNS_KEY : `${STORAGE_TXNS_KEY}:${userId}`;
+  return getScopedTxnsKeyForUser(userId, isDemoRohan);
 }
 
 export function getStoredMockWallet(): WalletSummary {
@@ -741,6 +790,29 @@ export async function fetchRecentTransactions(
     const data = response.data;
     return Array.isArray(data) ? data : data.items ?? [];
   } catch (error) {
+    if (isOfflineNetworkError(error)) {
+      return getStoredMockTransactions().slice(0, limit);
+    }
+    throw handleApiError(error);
+  }
+}
+
+export async function fetchAllTransactions(): Promise<WalletTransaction[]> {
+  if (USE_MOCK_DATA) {
+    return getStoredMockTransactions();
+  }
+  try {
+    const response = await axiosInstance.get<
+      WalletTransaction[] | { items: WalletTransaction[] }
+    >("/wallet/transactions", {
+      params: { limit: 100 },
+    });
+    const data = response.data;
+    return Array.isArray(data) ? data : data.items ?? [];
+  } catch (error) {
+    if (isOfflineNetworkError(error)) {
+      return getStoredMockTransactions();
+    }
     throw handleApiError(error);
   }
 }
@@ -762,6 +834,14 @@ export async function fetchTransactionJournal(
     );
     return response.data;
   } catch (error) {
+    if (isOfflineNetworkError(error)) {
+      const match = getStoredMockTransactions().find(
+        (txn) => txn.journal?.id === journalId
+      );
+      if (match?.journal) {
+        return match.journal;
+      }
+    }
     throw handleApiError(error);
   }
 }
@@ -813,90 +893,49 @@ export async function fetchWalletDashboard(
   }
 }
 
-const DEFAULT_P2P_RECIPIENTS: P2pRecipient[] = [
-  {
-    id: "USR-1029",
-    walletId: "AC10029",
-    name: "Varun Gill",
-    maskedMobile: "98•••••311",
-    tier: "FULL",
-    isRecentContact: true,
-  },
-  {
-    id: "USR-1024",
-    walletId: "AC10024",
-    name: "Nandini Chatterjee",
-    maskedMobile: "98•••••412",
-    tier: "FULL",
-    isRecentContact: true,
-  },
-  {
-    id: "USR-1034",
-    walletId: "AC10034",
-    name: "Bhavna Bhatt",
-    maskedMobile: "98•••••809",
-    tier: "FULL",
-    isRecentContact: true,
-  },
-  {
-    id: "USR-1041",
-    walletId: "AC10041",
-    name: "Arjun Mehta",
-    maskedMobile: "98•••••621",
-    tier: "FULL",
-    isRecentContact: false,
-  },
-  {
-    id: "USR-1045",
-    walletId: "AC10045",
-    name: "Kavya Nair",
-    maskedMobile: "98•••••744",
-    tier: "BASIC",
-    isRecentContact: false,
-  },
-];
-
 export async function getP2pRecipients(): Promise<P2pRecipient[]> {
   const { userId } = getActiveAuthIdentity();
-  const recipients: P2pRecipient[] = [...DEFAULT_P2P_RECIPIENTS];
+  const recipients: P2pRecipient[] = [];
+  const seenKeys = new Set<string>();
+  const currentTxns = getStoredMockTransactions();
 
-  if (typeof window !== "undefined") {
-    try {
-      const rawUsers = localStorage.getItem("payledger-mock-auth-users");
-      if (rawUsers) {
-        const authUsers = JSON.parse(rawUsers) as Array<{
-          id: string | number;
-          keycloakUserId?: string;
-          name: string;
-          mobile?: string;
-          role: string;
-        }>;
-        for (const u of authUsers) {
-          const resolvedId = u.keycloakUserId ?? String(u.id);
-          if (u.role === "CUSTOMER" && resolvedId !== userId) {
-            const walletId = buildWalletIdForUser(
-              resolvedId,
-              resolvedId === "USR-1001"
-            );
-            const mobile = u.mobile ?? "9800000000";
-            const maskedMobile =
-              mobile.length >= 5
-                ? `${mobile.slice(0, 2)}•••••${mobile.slice(-3)}`
-                : "98•••••000";
-            recipients.push({
-              id: resolvedId,
-              walletId,
-              name: u.name,
-              maskedMobile,
-              tier: "FULL",
-              isRecentContact: false,
-            });
-          }
-        }
-      }
-    } catch {
-      // Ignore parse error and use default contacts
+  for (const u of readStoredUsersList(KNOWN_USERS_KEY)) {
+    const resolvedId = (u.keycloakUserId ?? String(u.id ?? "")).trim();
+    const role = (u.role ?? "").toUpperCase();
+    if (!resolvedId || resolvedId === userId || role !== "CUSTOMER") {
+      continue;
     }
+
+    const normalizedUsername = (u.username ?? "").trim().toLowerCase();
+    const idKey = `id:${resolvedId}`;
+    const userKey = normalizedUsername ? `user:${normalizedUsername}` : "";
+    if (seenKeys.has(idKey) || (userKey && seenKeys.has(userKey))) {
+      continue;
+    }
+
+    seenKeys.add(idKey);
+    if (userKey) {
+      seenKeys.add(userKey);
+    }
+
+    const displayName = (u.name || u.username || "Customer").trim();
+    const walletId = buildWalletIdForUser(resolvedId, resolvedId === "USR-1001");
+    const isRecentContact = currentTxns.some(
+      (txn) =>
+        txn.type === "P2P" &&
+        txn.status === "COMPLETED" &&
+        (txn.counterpartyName?.trim().toLowerCase() === displayName.toLowerCase() ||
+          Boolean(txn.journal?.lines.some((line) => line.accountId === walletId)))
+    );
+
+    recipients.push({
+      id: resolvedId,
+      walletId,
+      name: displayName,
+      maskedMobile: maskMobileNumber(u.mobile, "98•••••000"),
+      tier: "FULL",
+      isRecentContact,
+    });
   }
 
   return recipients;
@@ -944,6 +983,82 @@ function buildFailedP2pResult(
     transaction: failedTxn,
     isIdempotentReplay: false,
   };
+}
+
+function creditRecipientStoredWallet(
+  recipient: P2pRecipient,
+  senderWallet: WalletSummary,
+  amountPaise: number,
+  note: string | undefined,
+  nowIso: string,
+  journalId: string,
+  journal: JournalEntrySummary
+): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  const isRecipientDemoRohan = recipient.id === "USR-1001";
+  const walletKey = getScopedWalletKeyForUser(recipient.id, isRecipientDemoRohan);
+  const txnsKey = getScopedTxnsKeyForUser(recipient.id, isRecipientDemoRohan);
+
+  let recipientWallet: WalletSummary | null = null;
+  const rawWallet = localStorage.getItem(walletKey);
+  if (rawWallet) {
+    try {
+      recipientWallet = JSON.parse(rawWallet) as WalletSummary;
+    } catch {
+      recipientWallet = null;
+    }
+  }
+  if (!recipientWallet) {
+    recipientWallet = buildMockWalletSummaryForUser({
+      userId: recipient.id,
+      ownerName: recipient.name,
+      maskedMobile: recipient.maskedMobile,
+      isDemoRohan: isRecipientDemoRohan,
+    });
+  }
+
+  const updatedRecipientWallet: WalletSummary = {
+    ...recipientWallet,
+    availableBalancePaise: recipientWallet.availableBalancePaise + amountPaise,
+    ledgerBalancePaise: recipientWallet.ledgerBalancePaise + amountPaise,
+    updatedAt: nowIso,
+  };
+
+  let existingTxns: WalletTransaction[] = isRecipientDemoRohan
+    ? buildMockRecentTransactions()
+    : [];
+  const rawTxns = localStorage.getItem(txnsKey);
+  if (rawTxns) {
+    try {
+      const parsed = JSON.parse(rawTxns);
+      if (Array.isArray(parsed)) {
+        existingTxns = parsed as WalletTransaction[];
+      }
+    } catch {
+      // Keep initialized list on parse failure
+    }
+  }
+
+  const creditTxn: WalletTransaction = {
+    id: `TXN${Math.floor(10000000 + Math.random() * 90000000)}`,
+    type: "P2P",
+    direction: "CREDIT",
+    amountPaise,
+    feePaise: 0,
+    counterpartyName: senderWallet.ownerName,
+    note: note?.trim() || undefined,
+    status: "COMPLETED",
+    createdAt: nowIso,
+    idempotencyKey: `credit-${journalId}-${recipient.id}`,
+    journalId,
+    journal,
+  };
+
+  localStorage.setItem(walletKey, JSON.stringify(updatedRecipientWallet));
+  localStorage.setItem(txnsKey, JSON.stringify([creditTxn, ...existingTxns]));
 }
 
 export async function sendMoneyP2P(
@@ -1225,6 +1340,15 @@ export async function sendMoneyP2P(
   if (typeof window !== "undefined") {
     localStorage.setItem(getScopedWalletKey(), JSON.stringify(updatedWallet));
     localStorage.setItem(getScopedTxnsKey(), JSON.stringify(updatedTxns));
+    creditRecipientStoredWallet(
+      recipient,
+      currentWallet,
+      amountPaise,
+      payload.note,
+      nowIso,
+      journalId,
+      journal
+    );
   }
 
   return {
