@@ -9,6 +9,48 @@ import type {
 } from "../types/auth.types";
 import { buildAuthUserFromSignin } from "../utils/jwt";
 
+const KNOWN_CUSTOMERS_KEY = "payledger-known-users";
+
+interface KnownCustomerRecord {
+  id: string;
+  username: string;
+  name: string;
+  email: string;
+  mobile?: string;
+  role: string;
+}
+
+function recordKnownCustomerUser(entry: KnownCustomerRecord): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    const raw = localStorage.getItem(KNOWN_CUSTOMERS_KEY);
+    const existing = raw ? (JSON.parse(raw) as KnownCustomerRecord[]) : [];
+    const list = Array.isArray(existing) ? existing : [];
+
+    const idx = list.findIndex(
+      (u) =>
+        u.id === entry.id ||
+        u.username.toLowerCase() === entry.username.toLowerCase()
+    );
+
+    if (idx >= 0) {
+      list[idx] = {
+        ...list[idx],
+        ...entry,
+        mobile: entry.mobile || list[idx].mobile,
+      };
+    } else {
+      list.push(entry);
+    }
+
+    localStorage.setItem(KNOWN_CUSTOMERS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage quota / parse failures
+  }
+}
+
 /**
  * Authenticates the user against {@code POST /api/v1/auth/signin} on the backend.
  */
@@ -35,6 +77,16 @@ export async function signinUser(
       data.username || payload.username.trim(),
       data.realm || payload.realm
     );
+
+    if (user.role === "CUSTOMER") {
+      recordKnownCustomerUser({
+        id: user.id,
+        username: user.username,
+        name: user.name,
+        email: user.email,
+        role: user.realmRole ?? "CUSTOMER",
+      });
+    }
 
     return {
       user,
@@ -67,7 +119,17 @@ export async function signupUser(
       "/auth/signup",
       cleanPayload
     );
-    return response.data;
+    const created = response.data;
+    recordKnownCustomerUser({
+      id: created.keycloakUserId || String(created.id),
+      username: created.username || cleanPayload.username,
+      name:
+        created.name || `${cleanPayload.firstName} ${cleanPayload.lastName}`,
+      email: created.email || cleanPayload.email,
+      mobile: created.mobile || cleanPayload.mobile,
+      role: created.role || cleanPayload.role,
+    });
+    return created;
   } catch (error) {
     throw handleApiError(error);
   }
