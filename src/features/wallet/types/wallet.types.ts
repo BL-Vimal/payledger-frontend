@@ -165,6 +165,40 @@ export interface PayMerchantResult {
   transaction: WalletTransaction;
 }
 
+export interface UserKycRecord {
+  userId: string;
+  aadhaarNumber: string;
+  maskedAadhaar: string;
+  panNumber: string;
+  maskedPan: string;
+  kycStatus: KycStatus;
+  tier: WalletTierCode;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  reviewerNote?: string | null;
+}
+
+export interface SubmitKycPayload {
+  aadhaarNumber: string;
+  panNumber: string;
+}
+
+export type ContactVerificationChannel = "MOBILE" | "EMAIL";
+
+export interface ContactVerificationState {
+  mobileVerified: boolean;
+  emailVerified: boolean;
+  mobileVerifiedAt?: string | null;
+  emailVerifiedAt?: string | null;
+}
+
+export interface SendOtpResult {
+  channel: ContactVerificationChannel;
+  maskedTarget: string;
+  expiresInSeconds: number;
+  testOtpCode?: string;
+}
+
 export const FAILURE_REASON_LABELS: Record<string, string> = {
   INSUFFICIENT_FUNDS: "Insufficient balance",
   LIMIT_EXCEEDED: "Daily limit exceeded",

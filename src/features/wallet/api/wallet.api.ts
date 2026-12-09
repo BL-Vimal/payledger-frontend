@@ -3,6 +3,8 @@ import axiosInstance from "../../../infrastructure/api/axiosInstance";
 import { handleApiError } from "../../../shared/utils/handleApiError";
 import {
   formatInr,
+  type ContactVerificationChannel,
+  type ContactVerificationState,
   type JournalEntrySummary,
   type JournalPostingLine,
   type MerchantPayee,
@@ -12,6 +14,9 @@ import {
   type SagaStep,
   type SendMoneyPayload,
   type SendMoneyResult,
+  type SendOtpResult,
+  type SubmitKycPayload,
+  type UserKycRecord,
   type WalletDataResult,
   type WalletSummary,
   type WalletTransaction,
@@ -62,6 +67,7 @@ function getActiveAuthIdentity(): {
   userId: string;
   ownerName: string;
   maskedMobile: string;
+  email: string;
   isDemoRohan: boolean;
 } {
   if (typeof window !== "undefined") {
@@ -87,6 +93,7 @@ function getActiveAuthIdentity(): {
             userId: authUser.id,
             ownerName: authUser.name,
             maskedMobile: maskMobileNumber(found?.mobile),
+            email: authUser.email ?? "",
             isDemoRohan: authUser.id === "USR-1001",
           };
         }
@@ -100,6 +107,7 @@ function getActiveAuthIdentity(): {
     userId: "USR-1001",
     ownerName: "Rohan Sharma",
     maskedMobile: "98•••••507",
+    email: "",
     isDemoRohan: true,
   };
 }
@@ -564,19 +572,45 @@ function isOfflineNetworkError(error: unknown): boolean {
 
 const STORAGE_WALLET_KEY = "payledger-mock-wallet-summary";
 const STORAGE_TXNS_KEY = "payledger-mock-wallet-txns";
+const STORAGE_KYC_KEY = "payledger-mock-user-kyc";
+const STORAGE_CONTACT_VERIFY_KEY = "payledger-mock-contact-verify";
+const STORAGE_OTP_CHALLENGE_KEY = "payledger-mock-otp-challenges";
+
+function getScopedKeyForUser(
+  prefix: string,
+  userId: string,
+  isDemoRohan: boolean
+): string {
+  return isDemoRohan ? prefix : `${prefix}:${userId}`;
+}
 
 function getScopedWalletKeyForUser(
   userId: string,
   isDemoRohan: boolean
 ): string {
-  return isDemoRohan ? STORAGE_WALLET_KEY : `${STORAGE_WALLET_KEY}:${userId}`;
+  return getScopedKeyForUser(STORAGE_WALLET_KEY, userId, isDemoRohan);
 }
 
 function getScopedTxnsKeyForUser(
   userId: string,
   isDemoRohan: boolean
 ): string {
-  return isDemoRohan ? STORAGE_TXNS_KEY : `${STORAGE_TXNS_KEY}:${userId}`;
+  return getScopedKeyForUser(STORAGE_TXNS_KEY, userId, isDemoRohan);
+}
+
+function getScopedKycKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_KYC_KEY, userId, isDemoRohan);
+}
+
+function getScopedContactVerifyKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_CONTACT_VERIFY_KEY, userId, isDemoRohan);
+}
+
+function getScopedOtpChallengeKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_OTP_CHALLENGE_KEY, userId, isDemoRohan);
 }
 
 function getScopedWalletKey(): string {
@@ -1674,4 +1708,419 @@ export async function payMerchant(
     summary: updatedWallet,
     transaction: completedTxn,
   };
+}
+
+function hashUserSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function formatAadhaarInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 16);
+  const parts = digits.match(/.{1,4}/g);
+  return parts ? parts.join(" ") : "";
+}
+
+export function maskAadhaarNumber(aadhaar: string): string {
+  const digits = aadhaar.replace(/\D/g, "");
+  const last4 = digits.slice(-4).padStart(4, "0");
+  return digits.length > 12
+    ? `XXXX XXXX XXXX ${last4}`
+    : `XXXX XXXX ${last4}`;
+}
+
+export function maskPanNumber(pan: string): string {
+  const clean = pan.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const tail = clean.slice(-5).padStart(5, "X");
+  return `XXXXX${tail}`;
+}
+
+export function generateUserKycIds(
+  userId: string,
+  fullName: string
+): {
+  aadhaarNumber: string;
+  maskedAadhaar: string;
+  panNumber: string;
+  maskedPan: string;
+} {
+  const h1 = hashUserSeed(`${userId}:aadhaar:1`);
+  const h2 = hashUserSeed(`${userId}:aadhaar:2`);
+  const h3 = hashUserSeed(`${userId}:pan`);
+
+  const firstDigit = 2 + (h1 % 8);
+  const part1 = `${firstDigit}${String(h1 % 1000).padStart(3, "0")}`;
+  const part2 = String(Math.floor(h2 / 10000) % 10000).padStart(4, "0");
+  const part3 = String(h2 % 10000).padStart(4, "0");
+  const aadhaarNumber = `${part1} ${part2} ${part3}`;
+
+  const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const cleanName = fullName.replace(/[^A-Za-z]/g, "").toUpperCase();
+  const fifthChar = cleanName[0] || "P";
+
+  const l1 = letters[h3 % letters.length];
+  const l2 = letters[(h3 >> 5) % letters.length];
+  const l3 = letters[(h3 >> 10) % letters.length];
+  const panDigits = String(1000 + (h3 % 9000));
+  const checkChar = letters[(h3 >> 14) % letters.length];
+  const panNumber = `${l1}${l2}${l3}P${fifthChar}${panDigits}${checkChar}`;
+
+  return {
+    aadhaarNumber,
+    maskedAadhaar: maskAadhaarNumber(aadhaarNumber),
+    panNumber,
+    maskedPan: maskPanNumber(panNumber),
+  };
+}
+
+export function getStoredUserKyc(): UserKycRecord {
+  const { userId, ownerName } = getActiveAuthIdentity();
+  const currentWallet = getStoredMockWallet();
+  const storageKey = getScopedKycKey();
+
+  if (typeof window !== "undefined") {
+    const raw = localStorage.getItem(storageKey);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as UserKycRecord;
+        if (parsed.aadhaarNumber && parsed.panNumber) {
+          return {
+            ...parsed,
+            userId,
+          };
+        }
+      } catch {
+        // Fallback to deterministic generation
+      }
+    }
+  }
+
+  const generated = generateUserKycIds(userId, ownerName);
+  const initial: UserKycRecord = {
+    userId,
+    ...generated,
+    kycStatus: currentWallet.kycStatus,
+    tier: currentWallet.tier,
+    submittedAt:
+      currentWallet.kycStatus === "APPROVED" ? currentWallet.updatedAt : null,
+    reviewedAt:
+      currentWallet.kycStatus === "APPROVED" ? currentWallet.updatedAt : null,
+    reviewerNote:
+      currentWallet.kycStatus === "APPROVED"
+        ? "Verified and approved for Full KYC"
+        : null,
+  };
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(storageKey, JSON.stringify(initial));
+  }
+
+  return initial;
+}
+
+export async function fetchUserKyc(): Promise<UserKycRecord> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<UserKycRecord>("/wallet/kyc");
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return getStoredUserKyc();
+}
+
+export async function submitUserKyc(
+  payload: SubmitKycPayload
+): Promise<{ kyc: UserKycRecord; summary: WalletSummary }> {
+  const cleanDigits = payload.aadhaarNumber.replace(/\D/g, "");
+  const cleanPan = payload.panNumber.trim().toUpperCase();
+
+  if (!/^[2-9](?:\d{11}|\d{15})$/.test(cleanDigits)) {
+    throw {
+      message:
+        "Enter a valid 12-digit Aadhaar number or 16-digit VID (cannot start with 0 or 1).",
+      statusCode: 400,
+    };
+  }
+
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+    throw {
+      message: "Enter a valid 10-character PAN number (example: ABCDE1234F).",
+      statusCode: 400,
+    };
+  }
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<{
+        kyc: UserKycRecord;
+        summary: WalletSummary;
+      }>("/wallet/kyc", {
+        aadhaarNumber: formatAadhaarInput(cleanDigits),
+        panNumber: cleanPan,
+      });
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  const { userId } = getActiveAuthIdentity();
+  const currentWallet = getStoredMockWallet();
+  const nowIso = new Date().toISOString();
+  const formattedAadhaar = formatAadhaarInput(cleanDigits);
+
+  const nextKyc: UserKycRecord = {
+    userId,
+    aadhaarNumber: formattedAadhaar,
+    maskedAadhaar: maskAadhaarNumber(formattedAadhaar),
+    panNumber: cleanPan,
+    maskedPan: maskPanNumber(cleanPan),
+    kycStatus: "SUBMITTED",
+    tier: currentWallet.tier,
+    submittedAt: nowIso,
+    reviewedAt: null,
+    reviewerNote: "Awaiting maker-checker review by Operations.",
+  };
+
+  const nextWallet: WalletSummary = {
+    ...currentWallet,
+    kycStatus: "SUBMITTED",
+    updatedAt: nowIso,
+  };
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedKycKey(), JSON.stringify(nextKyc));
+    localStorage.setItem(getScopedWalletKey(), JSON.stringify(nextWallet));
+  }
+
+  return { kyc: nextKyc, summary: nextWallet };
+}
+
+export async function simulateKycApproval(): Promise<{
+  kyc: UserKycRecord;
+  summary: WalletSummary;
+}> {
+  const currentKyc = getStoredUserKyc();
+  const currentWallet = getStoredMockWallet();
+  const nowIso = new Date().toISOString();
+
+  const nextKyc: UserKycRecord = {
+    ...currentKyc,
+    kycStatus: "APPROVED",
+    tier: "FULL",
+    reviewedAt: nowIso,
+    reviewerNote: "Maker-checker verified (test mode).",
+  };
+
+  const nextWallet: WalletSummary = {
+    ...currentWallet,
+    tier: "FULL",
+    tierLabel: "Full KYC",
+    kycStatus: "APPROVED",
+    limits: {
+      ...currentWallet.limits,
+      balanceCapPaise: 20_000_000,
+      monthlyLoadLimitPaise: 20_000_000,
+      p2pDailyLimitPaise: 5_000_000,
+      txnCountDailyLimit: 20,
+      p2pAllowed: true,
+    },
+    updatedAt: nowIso,
+  };
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedKycKey(), JSON.stringify(nextKyc));
+    localStorage.setItem(getScopedWalletKey(), JSON.stringify(nextWallet));
+  }
+
+  return { kyc: nextKyc, summary: nextWallet };
+}
+
+export function getStoredContactVerification(): ContactVerificationState {
+  const defaultState: ContactVerificationState = {
+    mobileVerified: false,
+    emailVerified: false,
+    mobileVerifiedAt: null,
+    emailVerifiedAt: null,
+  };
+
+  if (typeof window === "undefined") {
+    return defaultState;
+  }
+
+  const raw = localStorage.getItem(getScopedContactVerifyKey());
+  if (!raw) {
+    return defaultState;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<ContactVerificationState>;
+    return {
+      mobileVerified: Boolean(parsed.mobileVerified),
+      emailVerified: Boolean(parsed.emailVerified),
+      mobileVerifiedAt: parsed.mobileVerifiedAt ?? null,
+      emailVerifiedAt: parsed.emailVerifiedAt ?? null,
+    };
+  } catch {
+    return defaultState;
+  }
+}
+
+export async function fetchContactVerification(): Promise<ContactVerificationState> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<ContactVerificationState>(
+        "/wallet/verification"
+      );
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return getStoredContactVerification();
+}
+
+export async function sendContactOtp(
+  channel: ContactVerificationChannel
+): Promise<SendOtpResult> {
+  const { maskedMobile, email } = getActiveAuthIdentity();
+  const maskedTarget =
+    channel === "MOBILE" ? maskedMobile : email || "registered email";
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<SendOtpResult>(
+        "/wallet/verification/send-otp",
+        { channel }
+      );
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresInSeconds = 300;
+
+  if (typeof window !== "undefined") {
+    let challenges: Record<string, { code: string; expiresAt: number }> = {};
+    const raw = localStorage.getItem(getScopedOtpChallengeKey());
+    if (raw) {
+      try {
+        challenges = JSON.parse(raw) as Record<
+          string,
+          { code: string; expiresAt: number }
+        >;
+      } catch {
+        challenges = {};
+      }
+    }
+    challenges[channel] = {
+      code,
+      expiresAt: Date.now() + expiresInSeconds * 1000,
+    };
+    localStorage.setItem(getScopedOtpChallengeKey(), JSON.stringify(challenges));
+  }
+
+  return {
+    channel,
+    maskedTarget,
+    expiresInSeconds,
+    testOtpCode: code,
+  };
+}
+
+export async function verifyContactOtp(
+  channel: ContactVerificationChannel,
+  otp: string
+): Promise<ContactVerificationState> {
+  const cleanOtp = otp.replace(/\D/g, "");
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    throw {
+      message: "Enter the 6-digit OTP code.",
+      statusCode: 400,
+    };
+  }
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<ContactVerificationState>(
+        "/wallet/verification/verify-otp",
+        { channel, otp: cleanOtp }
+      );
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  if (typeof window === "undefined") {
+    throw { message: "OTP verification unavailable offline.", statusCode: 400 };
+  }
+
+  const rawChallenges = localStorage.getItem(getScopedOtpChallengeKey());
+  let challenges: Record<string, { code: string; expiresAt: number }> = {};
+  if (rawChallenges) {
+    try {
+      challenges = JSON.parse(rawChallenges) as Record<
+        string,
+        { code: string; expiresAt: number }
+      >;
+    } catch {
+      challenges = {};
+    }
+  }
+
+  const activeChallenge = challenges[channel];
+  if (!activeChallenge) {
+    throw {
+      message: "No active OTP found. Click Get OTP first.",
+      statusCode: 400,
+    };
+  }
+
+  if (Date.now() > activeChallenge.expiresAt) {
+    throw {
+      message: "OTP expired. Click Resend OTP to get a new code.",
+      statusCode: 400,
+    };
+  }
+
+  if (activeChallenge.code !== cleanOtp) {
+    throw {
+      message: "Incorrect OTP. Please check the 6-digit code and try again.",
+      statusCode: 400,
+    };
+  }
+
+  const current = getStoredContactVerification();
+  const nowIso = new Date().toISOString();
+  const nextState: ContactVerificationState =
+    channel === "MOBILE"
+      ? { ...current, mobileVerified: true, mobileVerifiedAt: nowIso }
+      : { ...current, emailVerified: true, emailVerifiedAt: nowIso };
+
+  delete challenges[channel];
+  localStorage.setItem(getScopedOtpChallengeKey(), JSON.stringify(challenges));
+  localStorage.setItem(getScopedContactVerifyKey(), JSON.stringify(nextState));
+
+  return nextState;
 }
