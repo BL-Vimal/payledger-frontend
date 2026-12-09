@@ -11,7 +11,6 @@ import {
   formatAadhaarInput,
   generateUserKycIds,
   sendContactOtp,
-  simulateKycApproval,
   submitUserKyc,
   verifyContactOtp,
 } from "../api/wallet.api";
@@ -36,7 +35,6 @@ export interface UseProfileKycReturn {
   isError: boolean;
   error: ApiError | null;
   isSubmitting: boolean;
-  isApproving: boolean;
   errorMsg: string | null;
   successMsg: string | null;
   activeOtpChannel: ContactVerificationChannel | null;
@@ -54,7 +52,6 @@ export interface UseProfileKycReturn {
   handlePanChange: (value: string) => void;
   handleGenerateTestIds: () => void;
   handleSubmitKyc: (e: FormEvent) => void;
-  handleSimulateApproval: () => void;
   handleSendOtp: (channel: ContactVerificationChannel) => void;
   handleOtpInputChange: (value: string) => void;
   handleVerifyOtp: (e: FormEvent) => void;
@@ -153,29 +150,13 @@ export function useProfileKyc(): UseProfileKycReturn {
       setIsEditing(false);
       setErrorMsg(null);
       setSuccessMsg(
-        "KYC documents submitted. Maker-checker review is now pending."
+        "KYC submitted! Status is Pending approval from Operations."
       );
       await queryClient.invalidateQueries({ queryKey: WALLET_QUERY_KEYS.all });
     },
     onError: (err) => {
       setSuccessMsg(null);
       setErrorMsg(err.message || "Could not submit KYC details.");
-    },
-  });
-
-  const approveMutation = useMutation<
-    { kyc: UserKycRecord; summary: WalletSummary },
-    ApiError
-  >({
-    mutationFn: simulateKycApproval,
-    onSuccess: async () => {
-      setErrorMsg(null);
-      setSuccessMsg("Full KYC approved! Higher wallet limits are now active.");
-      await queryClient.invalidateQueries({ queryKey: WALLET_QUERY_KEYS.all });
-    },
-    onError: (err) => {
-      setSuccessMsg(null);
-      setErrorMsg(err.message || "Could not complete approval.");
     },
   });
 
@@ -223,6 +204,9 @@ export function useProfileKyc(): UseProfileKycReturn {
   });
 
   const startEditing = () => {
+    if (kyc?.submittedAt && kyc.kycStatus !== "REJECTED") {
+      return;
+    }
     setAadhaarInput("");
     setPanInput("");
     setErrorMsg(null);
@@ -268,16 +252,32 @@ export function useProfileKyc(): UseProfileKycReturn {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
+
+    const mobileOk = Boolean(verification?.mobileVerified);
+    const emailOk = Boolean(verification?.emailVerified);
+    if (!mobileOk && !emailOk) {
+      setErrorMsg(
+        "Please verify your phone number and email address first before submitting KYC."
+      );
+      return;
+    }
+    if (!mobileOk) {
+      setErrorMsg(
+        "Please verify your phone number first before submitting KYC."
+      );
+      return;
+    }
+    if (!emailOk) {
+      setErrorMsg(
+        "Please verify your email address first before submitting KYC."
+      );
+      return;
+    }
+
     submitMutation.mutate({
       aadhaarNumber: aadhaarInput,
       panNumber: panInput,
     });
-  };
-
-  const handleSimulateApproval = () => {
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    approveMutation.mutate();
   };
 
   const handleSendOtp = (channel: ContactVerificationChannel) => {
@@ -343,7 +343,6 @@ export function useProfileKyc(): UseProfileKycReturn {
     isError: isWalletError || kycQuery.isError || verificationQuery.isError,
     error: walletError ?? kycQuery.error ?? verificationQuery.error ?? null,
     isSubmitting: submitMutation.isPending,
-    isApproving: approveMutation.isPending,
     errorMsg,
     successMsg,
     activeOtpChannel,
@@ -361,7 +360,6 @@ export function useProfileKyc(): UseProfileKycReturn {
     handlePanChange,
     handleGenerateTestIds,
     handleSubmitKyc,
-    handleSimulateApproval,
     handleSendOtp,
     handleOtpInputChange,
     handleVerifyOtp,

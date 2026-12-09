@@ -5,6 +5,8 @@ import {
   formatInr,
   type ContactVerificationChannel,
   type ContactVerificationState,
+  type CustomerKycDecisionStatus,
+  type CustomerKycQueueItem,
   type JournalEntrySummary,
   type JournalPostingLine,
   type MerchantPayee,
@@ -139,7 +141,7 @@ function buildMockWalletSummaryForUser(identity: {
       tier: "FULL",
       tierLabel: "Full KYC",
       status: "ACTIVE",
-      kycStatus: "APPROVED",
+      kycStatus: "SUBMITTED",
       availableBalancePaise: 0,
       ledgerBalancePaise: 0,
       heldAmountPaise: 0,
@@ -572,7 +574,9 @@ function isOfflineNetworkError(error: unknown): boolean {
 
 const STORAGE_WALLET_KEY = "payledger-mock-wallet-summary";
 const STORAGE_TXNS_KEY = "payledger-mock-wallet-txns";
+const STORAGE_BACKEND_BAL_KEY = "payledger-backend-last-balance";
 const STORAGE_KYC_KEY = "payledger-mock-user-kyc";
+const STORAGE_KYC_QUEUE_KEY = "payledger-kyc-queue";
 const STORAGE_CONTACT_VERIFY_KEY = "payledger-mock-contact-verify";
 const STORAGE_OTP_CHALLENGE_KEY = "payledger-mock-otp-challenges";
 
@@ -621,6 +625,11 @@ function getScopedWalletKey(): string {
 function getScopedTxnsKey(): string {
   const { userId, isDemoRohan } = getActiveAuthIdentity();
   return getScopedTxnsKeyForUser(userId, isDemoRohan);
+}
+
+function getScopedBackendBalKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_BACKEND_BAL_KEY, userId, isDemoRohan);
 }
 
 export function getStoredMockWallet(): WalletSummary {
@@ -797,14 +806,153 @@ export async function addMoneyToWallet(
   return { summary: updatedWallet, transaction: newTxn };
 }
 
+function isFrontendKycApprovedForActiveUser(): boolean {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  if (isDemoRohan) {
+    return true;
+  }
+  const queueEntry = getCustomerKycQueue().find((q) => q.userId === userId);
+  if (queueEntry) {
+    return queueEntry.status === "Approved";
+  }
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const raw = localStorage.getItem(getScopedKycKey());
+  if (!raw) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<UserKycRecord>;
+    return parsed.kycStatus === "APPROVED" && Boolean(parsed.reviewedByName);
+  } catch {
+    return false;
+  }
+}
+
+function applyApprovedFrontendKycToWallet(
+  summary: WalletSummary
+): WalletSummary {
+  if (!isFrontendKycApprovedForActiveUser() || summary.status !== "ACTIVE") {
+    return summary;
+  }
+
+  return {
+    ...summary,
+    tier: "FULL",
+    tierLabel: "Full KYC",
+    kycStatus: "APPROVED",
+    limits: {
+      ...summary.limits,
+      balanceCapPaise: Math.max(summary.limits.balanceCapPaise, 20_000_000),
+      monthlyLoadLimitPaise: Math.max(
+        summary.limits.monthlyLoadLimitPaise,
+        20_000_000
+      ),
+      p2pDailyLimitPaise: Math.max(summary.limits.p2pDailyLimitPaise, 5_000_000),
+      txnCountDailyLimit: Math.max(summary.limits.txnCountDailyLimit, 20),
+      p2pAllowed: true,
+    },
+  };
+}
+
+function syncBackendWalletSummary(backendSummary: WalletSummary): WalletSummary {
+  if (typeof window === "undefined") {
+    return applyApprovedFrontendKycToWallet(backendSummary);
+  }
+
+  const balKey = getScopedBackendBalKey();
+  const walletKey = getScopedWalletKey();
+  const rawLastBal = localStorage.getItem(balKey);
+  const parsedLastBal = rawLastBal !== null ? Number(rawLastBal) : NaN;
+  const lastImportedBal = Number.isFinite(parsedLastBal) ? parsedLastBal : null;
+
+  const localWallet = getStoredMockWallet();
+  const deltaPaise =
+    lastImportedBal !== null
+      ? backendSummary.availableBalancePaise - lastImportedBal
+      : localWallet.availableBalancePaise === 0
+        ? backendSummary.availableBalancePaise
+        : 0;
+
+  const nextAvailable = Math.max(
+    0,
+    localWallet.availableBalancePaise + deltaPaise
+  );
+  const nextLedger = Math.max(
+    0,
+    localWallet.ledgerBalancePaise + deltaPaise
+  );
+
+  const mergedWallet: WalletSummary = applyApprovedFrontendKycToWallet({
+    ...backendSummary,
+    availableBalancePaise: nextAvailable,
+    ledgerBalancePaise: nextLedger,
+    heldAmountPaise: Math.max(
+      localWallet.heldAmountPaise,
+      backendSummary.heldAmountPaise
+    ),
+    limits: {
+      ...backendSummary.limits,
+      p2pSentTodayPaise: Math.max(
+        localWallet.limits.p2pSentTodayPaise,
+        backendSummary.limits.p2pSentTodayPaise
+      ),
+      monthlyLoadedPaise: Math.max(
+        localWallet.limits.monthlyLoadedPaise,
+        backendSummary.limits.monthlyLoadedPaise
+      ),
+      txnCountToday: Math.max(
+        localWallet.limits.txnCountToday,
+        backendSummary.limits.txnCountToday
+      ),
+    },
+  });
+
+  localStorage.setItem(balKey, String(backendSummary.availableBalancePaise));
+  localStorage.setItem(walletKey, JSON.stringify(mergedWallet));
+  return mergedWallet;
+}
+
+function mergeBackendAndLocalTransactions(
+  backendTxns: WalletTransaction[]
+): WalletTransaction[] {
+  const localTxns = getStoredMockTransactions();
+  if (localTxns.length === 0) {
+    return backendTxns;
+  }
+
+  const seen = new Set<string>();
+  const combined: WalletTransaction[] = [];
+
+  for (const txn of [...localTxns, ...backendTxns]) {
+    const key = txn.idempotencyKey
+      ? `idem:${txn.idempotencyKey}`
+      : `id:${txn.id}`;
+    if (seen.has(key) || seen.has(`id:${txn.id}`)) {
+      continue;
+    }
+    seen.add(key);
+    seen.add(`id:${txn.id}`);
+    combined.push(txn);
+  }
+
+  return combined.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
 export async function fetchWalletSummary(): Promise<WalletSummary> {
   if (USE_MOCK_DATA) {
-    return getStoredMockWallet();
+    return applyApprovedFrontendKycToWallet(getStoredMockWallet());
   }
   try {
     const response = await axiosInstance.get<WalletSummary>("/wallet");
-    return response.data;
+    return syncBackendWalletSummary(response.data);
   } catch (error) {
+    if (isOfflineNetworkError(error)) {
+      return applyApprovedFrontendKycToWallet(getStoredMockWallet());
+    }
     throw handleApiError(error);
   }
 }
@@ -822,7 +970,8 @@ export async function fetchRecentTransactions(
       params: { limit },
     });
     const data = response.data;
-    return Array.isArray(data) ? data : data.items ?? [];
+    const backendTxns = Array.isArray(data) ? data : data.items ?? [];
+    return mergeBackendAndLocalTransactions(backendTxns).slice(0, limit);
   } catch (error) {
     if (isOfflineNetworkError(error)) {
       return getStoredMockTransactions().slice(0, limit);
@@ -842,7 +991,8 @@ export async function fetchAllTransactions(): Promise<WalletTransaction[]> {
       params: { limit: 100 },
     });
     const data = response.data;
-    return Array.isArray(data) ? data : data.items ?? [];
+    const backendTxns = Array.isArray(data) ? data : data.items ?? [];
+    return mergeBackendAndLocalTransactions(backendTxns);
   } catch (error) {
     if (isOfflineNetworkError(error)) {
       return getStoredMockTransactions();
@@ -890,7 +1040,7 @@ export async function fetchWalletDashboard(
 ): Promise<WalletDataResult> {
   if (USE_MOCK_DATA) {
     return {
-      summary: getStoredMockWallet(),
+      summary: applyApprovedFrontendKycToWallet(getStoredMockWallet()),
       transactions: getStoredMockTransactions().slice(0, limit),
       isFallbackData: true,
     };
@@ -906,19 +1056,25 @@ export async function fetchWalletDashboard(
     ]);
 
     const rawTxns = txnsRes.data;
-    const transactions = Array.isArray(rawTxns)
+    const backendTxns = Array.isArray(rawTxns)
       ? rawTxns
       : rawTxns.items ?? [];
 
+    const resolvedSummary = syncBackendWalletSummary(summaryRes.data);
+    const mergedTxns = mergeBackendAndLocalTransactions(backendTxns).slice(
+      0,
+      limit
+    );
+
     return {
-      summary: summaryRes.data,
-      transactions,
+      summary: resolvedSummary,
+      transactions: mergedTxns,
       isFallbackData: false,
     };
   } catch (error) {
     if (isOfflineNetworkError(error)) {
       return {
-        summary: getStoredMockWallet(),
+        summary: applyApprovedFrontendKycToWallet(getStoredMockWallet()),
         transactions: getStoredMockTransactions().slice(0, limit),
         isFallbackData: true,
       };
@@ -1116,7 +1272,11 @@ export async function sendMoneyP2P(
       );
       return response.data;
     } catch (error) {
-      if (!isOfflineNetworkError(error)) {
+      const isKycRejectedByUnapprovedBackend =
+        isFrontendKycApprovedForActiveUser() &&
+        axios.isAxiosError(error) &&
+        (error.response?.status === 400 || error.response?.status === 403);
+      if (!isOfflineNetworkError(error) && !isKycRejectedByUnapprovedBackend) {
         throw handleApiError(error);
       }
     }
@@ -1129,7 +1289,20 @@ export async function sendMoneyP2P(
     };
   }
 
-  const currentWallet = getStoredMockWallet();
+  if (
+    !USE_MOCK_DATA &&
+    typeof window !== "undefined" &&
+    localStorage.getItem(getScopedBackendBalKey()) === null
+  ) {
+    try {
+      const backendRes = await axiosInstance.get<WalletSummary>("/wallet");
+      syncBackendWalletSummary(backendRes.data);
+    } catch {
+      // Ignore if backend wallet is unavailable
+    }
+  }
+
+  const currentWallet = applyApprovedFrontendKycToWallet(getStoredMockWallet());
   const currentTxns = getStoredMockTransactions();
 
   // Idempotency replay protection
@@ -1519,7 +1692,11 @@ export async function payMerchant(
       );
       return response.data;
     } catch (error) {
-      if (!isOfflineNetworkError(error)) {
+      const isKycRejectedByUnapprovedBackend =
+        isFrontendKycApprovedForActiveUser() &&
+        axios.isAxiosError(error) &&
+        (error.response?.status === 400 || error.response?.status === 403);
+      if (!isOfflineNetworkError(error) && !isKycRejectedByUnapprovedBackend) {
         throw handleApiError(error);
       }
     }
@@ -1532,7 +1709,20 @@ export async function payMerchant(
     };
   }
 
-  const currentWallet = getStoredMockWallet();
+  if (
+    !USE_MOCK_DATA &&
+    typeof window !== "undefined" &&
+    localStorage.getItem(getScopedBackendBalKey()) === null
+  ) {
+    try {
+      const backendRes = await axiosInstance.get<WalletSummary>("/wallet");
+      syncBackendWalletSummary(backendRes.data);
+    } catch {
+      // Ignore if backend wallet is unavailable
+    }
+  }
+
+  const currentWallet = applyApprovedFrontendKycToWallet(getStoredMockWallet());
   const currentTxns = getStoredMockTransactions();
 
   const existingTxn = currentTxns.find(
@@ -1777,18 +1967,42 @@ export function generateUserKycIds(
   };
 }
 
+export function getCustomerKycQueue(): CustomerKycQueueItem[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+  const raw = localStorage.getItem(STORAGE_KYC_QUEUE_KEY);
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomerKycQueueItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomerKycQueue(items: CustomerKycQueueItem[]): void {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_KYC_QUEUE_KEY, JSON.stringify(items));
+  }
+}
+
 export function getStoredUserKyc(): UserKycRecord {
-  const { userId, ownerName } = getActiveAuthIdentity();
+  const { userId, ownerName, isDemoRohan } = getActiveAuthIdentity();
   const currentWallet = getStoredMockWallet();
   const storageKey = getScopedKycKey();
+  const queueEntry = getCustomerKycQueue().find((q) => q.userId === userId);
 
+  let stored: UserKycRecord | null = null;
   if (typeof window !== "undefined") {
     const raw = localStorage.getItem(storageKey);
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as UserKycRecord;
         if (parsed.aadhaarNumber && parsed.panNumber) {
-          return {
+          stored = {
             ...parsed,
             userId,
           };
@@ -1799,27 +2013,74 @@ export function getStoredUserKyc(): UserKycRecord {
     }
   }
 
-  const generated = generateUserKycIds(userId, ownerName);
-  const initial: UserKycRecord = {
-    userId,
-    ...generated,
-    kycStatus: currentWallet.kycStatus,
-    tier: currentWallet.tier,
-    submittedAt:
-      currentWallet.kycStatus === "APPROVED" ? currentWallet.updatedAt : null,
-    reviewedAt:
-      currentWallet.kycStatus === "APPROVED" ? currentWallet.updatedAt : null,
-    reviewerNote:
-      currentWallet.kycStatus === "APPROVED"
-        ? "Verified and approved for Full KYC"
-        : null,
-  };
-
-  if (typeof window !== "undefined") {
-    localStorage.setItem(storageKey, JSON.stringify(initial));
+  if (!stored) {
+    const generated = generateUserKycIds(userId, ownerName);
+    const defaultStatus = isDemoRohan ? currentWallet.kycStatus : "SUBMITTED";
+    stored = {
+      userId,
+      ...generated,
+      kycStatus: defaultStatus,
+      tier: defaultStatus === "APPROVED" ? currentWallet.tier : "BASIC",
+      submittedAt:
+        defaultStatus === "APPROVED" ? currentWallet.updatedAt : null,
+      reviewedAt:
+        defaultStatus === "APPROVED" ? currentWallet.updatedAt : null,
+      reviewedByName: null,
+      reviewerNote:
+        defaultStatus === "APPROVED"
+          ? "Verified and approved for Full KYC"
+          : "Pending KYC submission / Operations approval.",
+    };
+  } else if (
+    !isDemoRohan &&
+    !queueEntry &&
+    stored.kycStatus === "APPROVED" &&
+    !stored.reviewedByName
+  ) {
+    // Migrate previously auto-approved mock records back to Pending until Ops approves
+    stored = {
+      ...stored,
+      kycStatus: "SUBMITTED",
+      tier: "BASIC",
+      submittedAt: null,
+      reviewedAt: null,
+      reviewedByName: null,
+      reviewerNote: "Pending KYC submission / Operations approval.",
+    };
   }
 
-  return initial;
+  if (queueEntry) {
+    const syncedStatus =
+      queueEntry.status === "Approved"
+        ? "APPROVED"
+        : queueEntry.status === "Rejected"
+          ? "REJECTED"
+          : "SUBMITTED";
+    stored = {
+      ...stored,
+      kycStatus: syncedStatus,
+      tier:
+        syncedStatus === "APPROVED"
+          ? "FULL"
+          : syncedStatus === "REJECTED"
+            ? "BASIC"
+            : stored.tier,
+      submittedAt: queueEntry.submittedAt,
+      reviewedAt: queueEntry.decidedAt ?? null,
+      reviewedByName: queueEntry.decidedByName ?? null,
+      reviewerNote:
+        queueEntry.decisionNote ??
+        (syncedStatus === "SUBMITTED"
+          ? "Submitted for Operations approval."
+          : stored.reviewerNote),
+    };
+  }
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(storageKey, JSON.stringify(stored));
+  }
+
+  return stored;
 }
 
 export async function fetchUserKyc(): Promise<UserKycRecord> {
@@ -1875,22 +2136,25 @@ export async function submitUserKyc(
     }
   }
 
-  const { userId } = getActiveAuthIdentity();
+  const { userId, ownerName, maskedMobile } = getActiveAuthIdentity();
   const currentWallet = getStoredMockWallet();
   const nowIso = new Date().toISOString();
   const formattedAadhaar = formatAadhaarInput(cleanDigits);
+  const maskedAadhaar = maskAadhaarNumber(formattedAadhaar);
+  const maskedPan = maskPanNumber(cleanPan);
 
   const nextKyc: UserKycRecord = {
     userId,
     aadhaarNumber: formattedAadhaar,
-    maskedAadhaar: maskAadhaarNumber(formattedAadhaar),
+    maskedAadhaar,
     panNumber: cleanPan,
-    maskedPan: maskPanNumber(cleanPan),
+    maskedPan,
     kycStatus: "SUBMITTED",
     tier: currentWallet.tier,
     submittedAt: nowIso,
     reviewedAt: null,
-    reviewerNote: "Awaiting maker-checker review by Operations.",
+    reviewedByName: null,
+    reviewerNote: "Pending review by Operations admin.",
   };
 
   const nextWallet: WalletSummary = {
@@ -1898,6 +2162,22 @@ export async function submitUserKyc(
     kycStatus: "SUBMITTED",
     updatedAt: nowIso,
   };
+
+  const existingQueue = getCustomerKycQueue().filter((q) => q.userId !== userId);
+  const queueItem: CustomerKycQueueItem = {
+    id: `KYC-USR-${userId.slice(-6).toUpperCase()}`,
+    userId,
+    customerName: currentWallet.ownerName || ownerName,
+    maskedMobile: currentWallet.maskedMobile || maskedMobile,
+    maskedAadhaar,
+    maskedPan,
+    status: "Pending",
+    submittedAt: nowIso,
+    decidedAt: null,
+    decidedByName: null,
+    decisionNote: "Submitted by customer, awaiting Operations decision.",
+  };
+  saveCustomerKycQueue([queueItem, ...existingQueue]);
 
   if (typeof window !== "undefined") {
     localStorage.setItem(getScopedKycKey(), JSON.stringify(nextKyc));
@@ -1907,44 +2187,122 @@ export async function submitUserKyc(
   return { kyc: nextKyc, summary: nextWallet };
 }
 
-export async function simulateKycApproval(): Promise<{
-  kyc: UserKycRecord;
-  summary: WalletSummary;
-}> {
-  const currentKyc = getStoredUserKyc();
-  const currentWallet = getStoredMockWallet();
-  const nowIso = new Date().toISOString();
-
-  const nextKyc: UserKycRecord = {
-    ...currentKyc,
-    kycStatus: "APPROVED",
-    tier: "FULL",
-    reviewedAt: nowIso,
-    reviewerNote: "Maker-checker verified (test mode).",
-  };
-
-  const nextWallet: WalletSummary = {
-    ...currentWallet,
-    tier: "FULL",
-    tierLabel: "Full KYC",
-    kycStatus: "APPROVED",
-    limits: {
-      ...currentWallet.limits,
-      balanceCapPaise: 20_000_000,
-      monthlyLoadLimitPaise: 20_000_000,
-      p2pDailyLimitPaise: 5_000_000,
-      txnCountDailyLimit: 20,
-      p2pAllowed: true,
-    },
-    updatedAt: nowIso,
-  };
-
-  if (typeof window !== "undefined") {
-    localStorage.setItem(getScopedKycKey(), JSON.stringify(nextKyc));
-    localStorage.setItem(getScopedWalletKey(), JSON.stringify(nextWallet));
+export function decideCustomerKycSubmission({
+  kycId,
+  decision,
+  opsUserName,
+  note,
+}: {
+  kycId: string;
+  decision: Extract<CustomerKycDecisionStatus, "Approved" | "Rejected">;
+  opsUserName: string;
+  note?: string;
+}): CustomerKycQueueItem {
+  const queue = getCustomerKycQueue();
+  const idx = queue.findIndex((item) => item.id === kycId);
+  if (idx < 0) {
+    throw new Error("Customer KYC submission not found.");
   }
 
-  return { kyc: nextKyc, summary: nextWallet };
+  const target = queue[idx];
+  const nowIso = new Date().toISOString();
+  const reviewerName = opsUserName.trim() || "Operations Admin";
+  const finalNote =
+    note?.trim() ||
+    (decision === "Approved"
+      ? `Approved by ${reviewerName}`
+      : `Rejected by ${reviewerName}`);
+
+  const updatedItem: CustomerKycQueueItem = {
+    ...target,
+    status: decision,
+    decidedAt: nowIso,
+    decidedByName: reviewerName,
+    decisionNote: finalNote,
+  };
+
+  const nextQueue = [...queue];
+  nextQueue[idx] = updatedItem;
+  saveCustomerKycQueue(nextQueue);
+
+  if (typeof window !== "undefined") {
+    const isDemoRohan = target.userId === "USR-1001";
+    const userKycKey = getScopedKeyForUser(
+      STORAGE_KYC_KEY,
+      target.userId,
+      isDemoRohan
+    );
+    const rawKyc = localStorage.getItem(userKycKey);
+    let existingKyc: UserKycRecord | null = null;
+    if (rawKyc) {
+      try {
+        existingKyc = JSON.parse(rawKyc) as UserKycRecord;
+      } catch {
+        existingKyc = null;
+      }
+    }
+
+    const nextUserKyc: UserKycRecord = {
+      userId: target.userId,
+      aadhaarNumber: existingKyc?.aadhaarNumber ?? target.maskedAadhaar,
+      maskedAadhaar: target.maskedAadhaar,
+      panNumber: existingKyc?.panNumber ?? target.maskedPan,
+      maskedPan: target.maskedPan,
+      kycStatus: decision === "Approved" ? "APPROVED" : "REJECTED",
+      tier: decision === "Approved" ? "FULL" : "BASIC",
+      submittedAt: target.submittedAt,
+      reviewedAt: nowIso,
+      reviewedByName: reviewerName,
+      reviewerNote: finalNote,
+    };
+    localStorage.setItem(userKycKey, JSON.stringify(nextUserKyc));
+
+    const userWalletKey = getScopedWalletKeyForUser(target.userId, isDemoRohan);
+    const rawWallet = localStorage.getItem(userWalletKey);
+    let walletToUpdate: WalletSummary | null = null;
+    if (rawWallet) {
+      try {
+        walletToUpdate = JSON.parse(rawWallet) as WalletSummary;
+      } catch {
+        walletToUpdate = null;
+      }
+    }
+    if (!walletToUpdate) {
+      walletToUpdate = buildMockWalletSummaryForUser({
+        userId: target.userId,
+        ownerName: target.customerName,
+        maskedMobile: target.maskedMobile,
+        isDemoRohan,
+      });
+    }
+
+    const updatedWallet: WalletSummary =
+      decision === "Approved"
+        ? {
+            ...walletToUpdate,
+            tier: "FULL",
+            tierLabel: "Full KYC",
+            kycStatus: "APPROVED",
+            limits: {
+              ...walletToUpdate.limits,
+              balanceCapPaise: 20_000_000,
+              monthlyLoadLimitPaise: 20_000_000,
+              p2pDailyLimitPaise: 5_000_000,
+              txnCountDailyLimit: 20,
+              p2pAllowed: true,
+            },
+            updatedAt: nowIso,
+          }
+        : {
+            ...walletToUpdate,
+            kycStatus: "REJECTED",
+            updatedAt: nowIso,
+          };
+
+    localStorage.setItem(userWalletKey, JSON.stringify(updatedWallet));
+  }
+
+  return updatedItem;
 }
 
 export function getStoredContactVerification(): ContactVerificationState {

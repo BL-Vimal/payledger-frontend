@@ -468,7 +468,6 @@ function ProfilePage() {
     isError,
     error,
     isSubmitting,
-    isApproving,
     errorMsg,
     successMsg,
     activeOtpChannel,
@@ -486,7 +485,6 @@ function ProfilePage() {
     handlePanChange,
     handleGenerateTestIds,
     handleSubmitKyc,
-    handleSimulateApproval,
     handleSendOtp,
     handleOtpInputChange,
     handleVerifyOtp,
@@ -539,18 +537,43 @@ function ProfilePage() {
     isEditing ||
     kyc.kycStatus === "NOT_STARTED" ||
     kyc.kycStatus === "REJECTED";
+  const isKycUpdated =
+    Boolean(kyc.submittedAt) && kyc.kycStatus !== "REJECTED";
 
   const kycColor = KYC_STATUS_COLOR[kyc.kycStatus];
-  const decisionSummary = kyc.reviewerNote
-    ? kyc.reviewedAt
-      ? `${kyc.reviewerNote} · ${formatWalletTimestamp(kyc.reviewedAt)}`
-      : kyc.reviewerNote
-    : kyc.submittedAt
-      ? `Submitted ${formatWalletTimestamp(kyc.submittedAt)}`
-      : "Not yet submitted";
+  const isPendingKyc =
+    kyc.kycStatus === "SUBMITTED" || kyc.kycStatus === "RECOMMENDED";
+  const effectiveTier = kyc.kycStatus === "APPROVED" ? "FULL" : "BASIC";
+  const effectiveTierLabel =
+    effectiveTier === "FULL" ? "Full KYC" : "Basic";
+  const activeStageKey =
+    kyc.kycStatus === "APPROVED"
+      ? "APPROVED"
+      : kyc.kycStatus === "REJECTED"
+        ? "REJECTED"
+        : isPendingKyc
+          ? "PENDING"
+          : null;
+
+  const decisionSummary = kyc.reviewedByName
+    ? `${kyc.kycStatus === "REJECTED" ? "Rejected" : "Approved"} by ${kyc.reviewedByName}${
+        kyc.reviewerNote &&
+        !kyc.reviewerNote.startsWith(`Approved by ${kyc.reviewedByName}`) &&
+        !kyc.reviewerNote.startsWith(`Rejected by ${kyc.reviewedByName}`)
+          ? ` — ${kyc.reviewerNote}`
+          : ""
+      }${kyc.reviewedAt ? ` · ${formatWalletTimestamp(kyc.reviewedAt)}` : ""}`
+    : kyc.reviewerNote
+      ? kyc.reviewedAt
+        ? `${kyc.reviewerNote} · ${formatWalletTimestamp(kyc.reviewedAt)}`
+        : kyc.reviewerNote
+      : kyc.submittedAt
+        ? `Submitted ${formatWalletTimestamp(kyc.submittedAt)} · Waiting for Operations`
+        : "Not yet submitted";
 
   const mobileVerified = Boolean(verification?.mobileVerified);
   const emailVerified = Boolean(verification?.emailVerified);
+  const isContactVerified = mobileVerified && emailVerified;
 
   return (
     <div className="space-y-4">
@@ -623,7 +646,7 @@ function ProfilePage() {
             <KeyValueRow label="Email" value={user?.email || "—"} />
             <KeyValueRow label="Wallet id" value={wallet.walletId} mono />
             <KeyValueRow label="Customer since" value={customerSince} mono />
-            <KeyValueRow label="Tier" value={wallet.tierLabel} />
+            <KeyValueRow label="Tier" value={effectiveTierLabel} />
           </dl>
 
           {/* Downside Real-Time Verification Status Cards */}
@@ -664,20 +687,77 @@ function ProfilePage() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="m-0 text-[15px] font-semibold">KYC</h3>
 
-            {!showForm && (
-              <button
-                type="button"
-                onClick={startEditing}
-                className="rounded-md border px-2 py-1 text-[11px] font-semibold cursor-pointer transition-colors"
-                style={{
-                  borderColor: "var(--primary)",
-                  backgroundColor: "var(--primary-soft)",
-                  color: "var(--primary)",
-                }}
-              >
-                Update KYC
-              </button>
-            )}
+            {!showForm &&
+              (isKycUpdated ? (
+                <span
+                  className="rounded-md border px-2 py-1 text-[11px] font-semibold"
+                  style={{
+                    borderColor: "var(--ok)",
+                    backgroundColor:
+                      "color-mix(in srgb, var(--ok) 14%, transparent)",
+                    color: "var(--ok)",
+                  }}
+                >
+                  Updated
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startEditing}
+                  className="rounded-md border px-2 py-1 text-[11px] font-semibold cursor-pointer transition-colors"
+                  style={{
+                    borderColor: "var(--primary)",
+                    backgroundColor: "var(--primary-soft)",
+                    color: "var(--primary)",
+                  }}
+                >
+                  Update KYC
+                </button>
+              ))}
+          </div>
+
+          {/* 3-State KYC Status Strip: Pending · Approved · Rejected */}
+          <div className="mb-2.5 grid grid-cols-3 gap-1.5" aria-label="KYC states">
+            {(
+              [
+                { key: "PENDING", label: "Pending", color: "var(--warn)" },
+                { key: "APPROVED", label: "Approved", color: "var(--ok)" },
+                { key: "REJECTED", label: "Rejected", color: "var(--bad)" },
+              ] as const
+            ).map((stage) => {
+              const isActive = activeStageKey === stage.key;
+              return (
+                <div
+                  key={stage.key}
+                  className="flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold"
+                  style={
+                    isActive
+                      ? {
+                          color: stage.color,
+                          borderColor: `color-mix(in srgb, ${stage.color} 45%, transparent)`,
+                          backgroundColor: `color-mix(in srgb, ${stage.color} 14%, transparent)`,
+                        }
+                      : {
+                          color: "var(--ink-3)",
+                          borderColor: "var(--line)",
+                          backgroundColor: "var(--surface-2)",
+                          opacity: 0.65,
+                        }
+                  }
+                >
+                  {isActive && (
+                    <span aria-hidden="true">
+                      {stage.key === "APPROVED"
+                        ? "✓"
+                        : stage.key === "REJECTED"
+                          ? "✕"
+                          : "•"}
+                    </span>
+                  )}
+                  <span>{stage.label}</span>
+                </div>
+              );
+            })}
           </div>
 
           {/* KYC Status Banner */}
@@ -694,6 +774,16 @@ function ProfilePage() {
                 ✓
               </span>
             )}
+            {kyc.kycStatus === "REJECTED" && (
+              <span className="mr-1.5" style={{ color: kycColor }}>
+                ✕
+              </span>
+            )}
+            {isPendingKyc && (
+              <span className="mr-1.5" style={{ color: kycColor }}>
+                ⏳
+              </span>
+            )}
             {KYC_STATUS_LABELS[kyc.kycStatus]}
           </div>
 
@@ -703,30 +793,17 @@ function ProfilePage() {
             <KeyValueRow label="Decision" value={decisionSummary} />
           </dl>
 
-          {kyc.kycStatus === "SUBMITTED" && (
+          {isPendingKyc && (
             <div
-              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5"
+              className="mt-3 rounded-lg border px-3 py-2 text-xs"
               style={{
                 backgroundColor:
-                  "color-mix(in srgb, var(--warn) 10%, var(--surface))",
-                borderColor: "color-mix(in srgb, var(--warn) 35%, transparent)",
+                  "color-mix(in srgb, var(--warn) 8%, var(--surface))",
+                borderColor: "color-mix(in srgb, var(--warn) 32%, transparent)",
+                color: "var(--ink-2)",
               }}
             >
-              <span className="text-xs" style={{ color: "var(--ink-2)" }}>
-                Pending Ops review — simulate approval in test mode:
-              </span>
-              <button
-                type="button"
-                disabled={isApproving}
-                onClick={handleSimulateApproval}
-                className="rounded-md px-2.5 py-1 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                style={{
-                  backgroundColor: "var(--primary)",
-                  color: "var(--primary-ink)",
-                }}
-              >
-                {isApproving ? "Approving…" : "Simulate Ops approval"}
-              </button>
+              Awaiting approval or rejection from the Operations admin team.
             </div>
           )}
 
@@ -777,11 +854,30 @@ function ProfilePage() {
                 </label>
               </div>
 
+              {!isContactVerified && (
+                <div
+                  className="rounded-md border px-3 py-2 text-xs font-medium"
+                  style={{
+                    backgroundColor:
+                      "color-mix(in srgb, var(--warn) 10%, var(--surface))",
+                    borderColor:
+                      "color-mix(in srgb, var(--warn) 38%, transparent)",
+                    color: "var(--warn)",
+                  }}
+                >
+                  {!mobileVerified && !emailVerified
+                    ? "Verify both your phone number and email address first (in the Account section) to submit KYC."
+                    : !mobileVerified
+                      ? "Verify your phone number first (in the Account section) to submit KYC."
+                      : "Verify your email address first (in the Account section) to submit KYC."}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  disabled={isSubmitting || !isContactVerified}
+                  className="rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-45"
                   style={{
                     backgroundColor: "var(--primary)",
                     color: "var(--primary-ink)",
@@ -881,9 +977,9 @@ function ProfilePage() {
                   <td
                     className="px-3 py-2 text-right tabular-nums"
                     style={{
-                      fontWeight: wallet.tier === "BASIC" ? 600 : 400,
+                      fontWeight: effectiveTier === "BASIC" ? 600 : 400,
                       color:
-                        wallet.tier === "BASIC"
+                        effectiveTier === "BASIC"
                           ? "var(--ink)"
                           : "var(--ink-2)",
                     }}
@@ -893,9 +989,9 @@ function ProfilePage() {
                   <td
                     className="px-3 py-2 text-right tabular-nums"
                     style={{
-                      fontWeight: wallet.tier === "FULL" ? 600 : 400,
+                      fontWeight: effectiveTier === "FULL" ? 600 : 400,
                       color:
-                        wallet.tier === "FULL"
+                        effectiveTier === "FULL"
                           ? "var(--ink)"
                           : "var(--ink-2)",
                     }}

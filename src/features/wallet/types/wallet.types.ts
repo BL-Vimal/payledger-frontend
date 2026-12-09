@@ -175,7 +175,24 @@ export interface UserKycRecord {
   tier: WalletTierCode;
   submittedAt?: string | null;
   reviewedAt?: string | null;
+  reviewedByName?: string | null;
   reviewerNote?: string | null;
+}
+
+export type CustomerKycDecisionStatus = "Pending" | "Approved" | "Rejected";
+
+export interface CustomerKycQueueItem {
+  id: string;
+  userId: string;
+  customerName: string;
+  maskedMobile: string;
+  maskedAadhaar: string;
+  maskedPan: string;
+  status: CustomerKycDecisionStatus;
+  submittedAt: string;
+  decidedAt?: string | null;
+  decidedByName?: string | null;
+  decisionNote?: string | null;
 }
 
 export interface SubmitKycPayload {
@@ -230,8 +247,8 @@ export const TRANSACTION_STATUS_LABELS: Record<TransactionStatus, string> = {
 
 export const KYC_STATUS_LABELS: Record<KycStatus, string> = {
   NOT_STARTED: "Not started",
-  SUBMITTED: "Submitted",
-  RECOMMENDED: "Under review",
+  SUBMITTED: "Pending review",
+  RECOMMENDED: "Pending review",
   APPROVED: "Full KYC approved",
   REJECTED: "Rejected",
 };
