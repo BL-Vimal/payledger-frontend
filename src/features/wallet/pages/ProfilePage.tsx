@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import Loader from "../../../shared/components/Loader/Loader";
+import { formatDeviceLastUsed } from "../../../shared/utils/deviceSessions";
 import { useProfileKyc } from "../hooks/useProfileKyc";
 import {
   formatWalletTimestamp,
@@ -478,7 +479,8 @@ function ProfilePage() {
     otpErrorMsg,
     otpSuccessMsg,
     customerSince,
-    deviceLabel,
+    devices,
+    currentDeviceId,
     startEditing,
     cancelEditing,
     handleAadhaarChange,
@@ -489,7 +491,7 @@ function ProfilePage() {
     handleOtpInputChange,
     handleVerifyOtp,
     handleCancelOtp,
-    handleSignOut,
+    handleDeviceSignOut,
     refreshProfile,
   } = useProfileKyc();
 
@@ -1056,34 +1058,51 @@ function ProfilePage() {
               </tr>
             </thead>
             <tbody>
-              <tr
-                className="border-t"
-                style={{ borderColor: "var(--line)" }}
-              >
-                <td className="px-3 py-2.5 font-semibold">{deviceLabel}</td>
-                <td className="px-3 py-2.5" style={{ color: "var(--ink-2)" }}>
-                  now
-                </td>
-                <td className="px-3 py-2.5 text-right">
-                  <div className="inline-flex items-center gap-3">
-                    <span className="text-xs" style={{ color: "var(--ink-2)" }}>
-                      This device
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleSignOut}
-                      className="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer transition-colors"
-                      style={{
-                        borderColor: "var(--bad)",
-                        backgroundColor: "transparent",
-                        color: "var(--bad)",
-                      }}
-                    >
-                      Sign out
-                    </button>
-                  </div>
-                </td>
-              </tr>
+              {devices.map((device, idx) => {
+                const isCurrent = device.id === currentDeviceId;
+                return (
+                  <tr
+                    key={device.id}
+                    className="border-t"
+                    style={{
+                      borderColor: "var(--line)",
+                      backgroundColor:
+                        idx % 2 === 1 ? "var(--surface-2)" : undefined,
+                    }}
+                  >
+                    <td className="px-3 py-2.5 font-semibold">
+                      {device.deviceName}
+                    </td>
+                    <td className="px-3 py-2.5" style={{ color: "var(--ink-2)" }}>
+                      {formatDeviceLastUsed(device.lastUsedAt, isCurrent)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <div className="inline-flex items-center gap-3">
+                        {isCurrent && (
+                          <span
+                            className="text-xs"
+                            style={{ color: "var(--ink-2)" }}
+                          >
+                            This device
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeviceSignOut(device.id)}
+                          className="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer transition-colors"
+                          style={{
+                            borderColor: "var(--bad)",
+                            backgroundColor: "transparent",
+                            color: "var(--bad)",
+                          }}
+                        >
+                          Sign out
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

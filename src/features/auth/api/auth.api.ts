@@ -1,4 +1,5 @@
 import axiosInstance from "../../../infrastructure/api/axiosInstance";
+import { recordUserDeviceLogin } from "../../../shared/utils/deviceSessions";
 import { handleApiError } from "../../../shared/utils/handleApiError";
 import type {
   AuthSessionResult,
@@ -77,6 +78,8 @@ export async function signinUser(
       data.username || payload.username.trim(),
       data.realm || payload.realm
     );
+
+    recordUserDeviceLogin(user.id);
 
     if (user.role === "CUSTOMER") {
       recordKnownCustomerUser({

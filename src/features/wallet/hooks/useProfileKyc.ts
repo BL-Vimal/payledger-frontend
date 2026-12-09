@@ -6,6 +6,10 @@ import type { ApiError } from "../../../shared/types/api";
 import type { AuthUser } from "../../../shared/types/auth";
 import { useAuth } from "../../auth/hooks/useAuth";
 import {
+  getUserDeviceSessions,
+  revokeUserDeviceSession,
+} from "../../../shared/utils/deviceSessions";
+import {
   fetchContactVerification,
   fetchUserKyc,
   formatAadhaarInput,
@@ -19,6 +23,7 @@ import type {
   ContactVerificationChannel,
   ContactVerificationState,
   SendOtpResult,
+  UserDeviceSession,
   UserKycRecord,
   WalletSummary,
 } from "../types/wallet.types";
@@ -45,7 +50,8 @@ export interface UseProfileKycReturn {
   otpErrorMsg: string | null;
   otpSuccessMsg: string | null;
   customerSince: string;
-  deviceLabel: string;
+  devices: UserDeviceSession[];
+  currentDeviceId: string;
   startEditing: () => void;
   cancelEditing: () => void;
   handleAadhaarChange: (value: string) => void;
@@ -56,43 +62,13 @@ export interface UseProfileKycReturn {
   handleOtpInputChange: (value: string) => void;
   handleVerifyOtp: (e: FormEvent) => void;
   handleCancelOtp: () => void;
-  handleSignOut: () => void;
+  handleDeviceSignOut: (deviceId: string) => void;
   refreshProfile: () => Promise<void>;
-}
-
-function detectBrowserDeviceLabel(): string {
-  if (typeof navigator === "undefined") {
-    return "Web browser";
-  }
-  const ua = navigator.userAgent;
-  const browser = ua.includes("Edg/")
-    ? "Edge"
-    : ua.includes("Chrome/") && !ua.includes("Edg/")
-      ? "Chrome"
-      : ua.includes("Firefox/")
-        ? "Firefox"
-        : ua.includes("Safari/") && !ua.includes("Chrome/")
-          ? "Safari"
-          : "Browser";
-
-  const os = ua.includes("Windows")
-    ? "Windows"
-    : ua.includes("Mac OS X")
-      ? "macOS"
-      : ua.includes("Android")
-        ? "Android"
-        : ua.includes("iPhone") || ua.includes("iPad")
-          ? "iOS"
-          : ua.includes("Linux")
-            ? "Linux"
-            : "Desktop";
-
-  return `${browser} on ${os}`;
 }
 
 /**
  * Manages the customer's Profile details, Mobile/Email OTP verification,
- * masked Aadhaar & PAN KYC submission, and active device session.
+ * masked Aadhaar & PAN KYC submission, and logged-in device sessions.
  */
 export function useProfileKyc(): UseProfileKycReturn {
   const queryClient = useQueryClient();
@@ -134,6 +110,10 @@ export function useProfileKyc(): UseProfileKycReturn {
   const [otpHint, setOtpHint] = useState<SendOtpResult | null>(null);
   const [otpErrorMsg, setOtpErrorMsg] = useState<string | null>(null);
   const [otpSuccessMsg, setOtpSuccessMsg] = useState<string | null>(null);
+  const [deviceSnapshot, setDeviceSnapshot] = useState<{
+    currentDeviceId: string;
+    devices: UserDeviceSession[];
+  }>(() => getUserDeviceSessions(userId));
 
   const kyc = kycQuery.data;
   const verification = verificationQuery.data;
@@ -308,12 +288,22 @@ export function useProfileKyc(): UseProfileKycReturn {
     setOtpErrorMsg(null);
   };
 
-  const handleSignOut = () => {
-    logout();
-    navigate(ROUTES.AUTH.LOGIN, { replace: true });
+  const handleDeviceSignOut = (deviceId: string) => {
+    const result = revokeUserDeviceSession(userId, deviceId);
+    setDeviceSnapshot((prev) => ({
+      currentDeviceId: prev.currentDeviceId,
+      devices: result.devices,
+    }));
+    if (result.revokedCurrent) {
+      logout();
+      navigate(ROUTES.AUTH.LOGIN, { replace: true });
+    } else {
+      setSuccessMsg("Device signed out.");
+    }
   };
 
   const refreshProfile = async () => {
+    setDeviceSnapshot(getUserDeviceSessions(userId));
     await Promise.all([
       refreshWallet(),
       queryClient.invalidateQueries({ queryKey: ["wallet", "kyc", userId] }),
@@ -353,7 +343,8 @@ export function useProfileKyc(): UseProfileKycReturn {
     otpErrorMsg,
     otpSuccessMsg,
     customerSince,
-    deviceLabel: detectBrowserDeviceLabel(),
+    devices: deviceSnapshot.devices,
+    currentDeviceId: deviceSnapshot.currentDeviceId,
     startEditing,
     cancelEditing,
     handleAadhaarChange,
@@ -364,7 +355,7 @@ export function useProfileKyc(): UseProfileKycReturn {
     handleOtpInputChange,
     handleVerifyOtp,
     handleCancelOtp,
-    handleSignOut,
+    handleDeviceSignOut,
     refreshProfile,
   };
 }

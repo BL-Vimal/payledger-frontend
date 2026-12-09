@@ -200,6 +200,13 @@ export interface SubmitKycPayload {
   panNumber: string;
 }
 
+export interface UserDeviceSession {
+  id: string;
+  deviceName: string;
+  lastUsedAt: string;
+  signedInAt: string;
+}
+
 export type ContactVerificationChannel = "MOBILE" | "EMAIL";
 
 export interface ContactVerificationState {

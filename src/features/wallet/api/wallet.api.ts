@@ -138,22 +138,22 @@ function buildMockWalletSummaryForUser(identity: {
       ownerName,
       maskedMobile,
       currency: "INR",
-      tier: "FULL",
-      tierLabel: "Full KYC",
+      tier: "BASIC",
+      tierLabel: "Basic (min KYC)",
       status: "ACTIVE",
       kycStatus: "SUBMITTED",
       availableBalancePaise: 0,
       ledgerBalancePaise: 0,
       heldAmountPaise: 0,
       limits: {
-        balanceCapPaise: 20_000_000, // ₹2,00,000
-        monthlyLoadLimitPaise: 20_000_000, // ₹2,00,000
+        balanceCapPaise: 1_000_000, // ₹10,000
+        monthlyLoadLimitPaise: 1_000_000, // ₹10,000
         monthlyLoadedPaise: 0,
-        p2pDailyLimitPaise: 5_000_000, // ₹50,000
+        p2pDailyLimitPaise: 0, // Not allowed until Full KYC
         p2pSentTodayPaise: 0,
-        txnCountDailyLimit: 20,
+        txnCountDailyLimit: 10,
         txnCountToday: 0,
-        p2pAllowed: true,
+        p2pAllowed: false,
       },
       updatedAt: new Date().toISOString(),
     };
@@ -714,9 +714,51 @@ export async function addMoneyToWallet(
     }
   }
 
-  // Offline / Mock mode: Accumulate amount to existing balance
-  const currentWallet = getStoredMockWallet();
+  // Offline / Mock mode: Enforce current tier limits & accumulate amount
+  const currentWallet = applyApprovedFrontendKycToWallet(getStoredMockWallet());
   const currentTxns = getStoredMockTransactions();
+
+  if (currentWallet.status === "SUSPENDED") {
+    throw { message: "Account is suspended.", statusCode: 400 };
+  }
+
+  if (
+    currentWallet.availableBalancePaise + amountPaise >
+    currentWallet.limits.balanceCapPaise
+  ) {
+    const upgradeHint =
+      currentWallet.tier === "BASIC"
+        ? " Complete Full KYC to raise your cap to ₹2,00,000."
+        : "";
+    throw {
+      message: `Exceeds wallet balance cap (${formatInr(
+        currentWallet.limits.balanceCapPaise
+      )}).${upgradeHint}`,
+      statusCode: 400,
+    };
+  }
+
+  if (
+    currentWallet.limits.monthlyLoadedPaise + amountPaise >
+    currentWallet.limits.monthlyLoadLimitPaise
+  ) {
+    throw {
+      message: `Exceeds monthly add-money limit (${formatInr(
+        currentWallet.limits.monthlyLoadLimitPaise
+      )}).`,
+      statusCode: 400,
+    };
+  }
+
+  if (
+    currentWallet.limits.txnCountToday >=
+    currentWallet.limits.txnCountDailyLimit
+  ) {
+    throw {
+      message: "Daily transaction count limit exceeded.",
+      statusCode: 400,
+    };
+  }
 
   const newAvailable = currentWallet.availableBalancePaise + amountPaise;
   const newLedger = currentWallet.ledgerBalancePaise + amountPaise;
@@ -833,25 +875,39 @@ function isFrontendKycApprovedForActiveUser(): boolean {
 function applyApprovedFrontendKycToWallet(
   summary: WalletSummary
 ): WalletSummary {
-  if (!isFrontendKycApprovedForActiveUser() || summary.status !== "ACTIVE") {
+  const { isDemoRohan } = getActiveAuthIdentity();
+  if (isDemoRohan) {
     return summary;
+  }
+
+  if (isFrontendKycApprovedForActiveUser()) {
+    return {
+      ...summary,
+      tier: "FULL",
+      tierLabel: "Full KYC",
+      kycStatus: "APPROVED",
+      limits: {
+        ...summary.limits,
+        balanceCapPaise: 20_000_000,
+        monthlyLoadLimitPaise: 20_000_000,
+        p2pDailyLimitPaise: 5_000_000,
+        txnCountDailyLimit: 20,
+        p2pAllowed: summary.status === "ACTIVE",
+      },
+    };
   }
 
   return {
     ...summary,
-    tier: "FULL",
-    tierLabel: "Full KYC",
-    kycStatus: "APPROVED",
+    tier: "BASIC",
+    tierLabel: "Basic (min KYC)",
     limits: {
       ...summary.limits,
-      balanceCapPaise: Math.max(summary.limits.balanceCapPaise, 20_000_000),
-      monthlyLoadLimitPaise: Math.max(
-        summary.limits.monthlyLoadLimitPaise,
-        20_000_000
-      ),
-      p2pDailyLimitPaise: Math.max(summary.limits.p2pDailyLimitPaise, 5_000_000),
-      txnCountDailyLimit: Math.max(summary.limits.txnCountDailyLimit, 20),
-      p2pAllowed: true,
+      balanceCapPaise: 1_000_000,
+      monthlyLoadLimitPaise: 1_000_000,
+      p2pDailyLimitPaise: 0,
+      txnCountDailyLimit: 10,
+      p2pAllowed: false,
     },
   };
 }
@@ -1089,6 +1145,8 @@ export async function getP2pRecipients(): Promise<P2pRecipient[]> {
   const seenKeys = new Set<string>();
   const currentTxns = getStoredMockTransactions();
 
+  const kycQueue = getCustomerKycQueue();
+
   for (const u of readStoredUsersList(KNOWN_USERS_KEY)) {
     const resolvedId = (u.keycloakUserId ?? String(u.id ?? "")).trim();
     const role = (u.role ?? "").toUpperCase();
@@ -1118,12 +1176,18 @@ export async function getP2pRecipients(): Promise<P2pRecipient[]> {
           Boolean(txn.journal?.lines.some((line) => line.accountId === walletId)))
     );
 
+    const queueMatch = kycQueue.find((q) => q.userId === resolvedId);
+    const recipientTier =
+      resolvedId === "USR-1001" || queueMatch?.status === "Approved"
+        ? "FULL"
+        : "BASIC";
+
     recipients.push({
       id: resolvedId,
       walletId,
       name: displayName,
       maskedMobile: maskMobileNumber(u.mobile, "98•••••000"),
-      tier: "FULL",
+      tier: recipientTier,
       isRecentContact,
     });
   }
