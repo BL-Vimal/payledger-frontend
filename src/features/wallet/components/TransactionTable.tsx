@@ -222,6 +222,16 @@ function JournalBreakdown({ journal }: { journal: JournalEntrySummary }) {
   );
 }
 
+function getDisplayCounterpartyName(tx: WalletTransaction): string {
+  if (
+    tx.type === "TOPUP" &&
+    tx.counterpartyName.trim().toLowerCase().startsWith("razorpay")
+  ) {
+    return "Added from bank (test mode)";
+  }
+  return tx.counterpartyName;
+}
+
 export function TransactionDetailModal({
   tx,
   ownerName,
@@ -283,8 +293,8 @@ export function TransactionDetailModal({
           <dt style={{ color: "var(--ink-2)" }}>Parties</dt>
           <dd className="m-0 text-right font-semibold">
             {tx.direction === "CREDIT"
-              ? `${tx.counterpartyName} → ${ownerName}`
-              : `${ownerName} → ${tx.counterpartyName}`}
+              ? `${getDisplayCounterpartyName(tx)} → ${ownerName}`
+              : `${ownerName} → ${getDisplayCounterpartyName(tx)}`}
           </dd>
 
           <dt style={{ color: "var(--ink-2)" }}>When</dt>
@@ -472,7 +482,9 @@ export function TransactionTable({
                   {formatWalletTimestamp(tx.createdAt)}
                 </td>
                 <td className="px-3 py-2">
-                  <b className="font-semibold">{tx.counterpartyName}</b>
+                  <b className="font-semibold">
+                    {getDisplayCounterpartyName(tx)}
+                  </b>
                   <div className="text-xs" style={{ color: "var(--ink-2)" }}>
                     {TRANSACTION_TYPE_LABELS[tx.type]}
                     {tx.note ? ` · ${tx.note}` : ""}
