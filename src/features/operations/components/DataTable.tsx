@@ -79,8 +79,25 @@ export function DataTable<T extends { id: string }>({
   };
 
   return (
-    <div className="ops-tw">
-      <table className={compact ? "ops-jt" : undefined}>
+    <div
+      className="ops-tw"
+      style={{
+        width: "100%",
+        overflowX: "auto",
+        border: "1px solid #e8edf3",
+        borderRadius: "10px",
+        background: "#ffffff",
+      }}
+    >
+      <table
+        className={compact ? "ops-jt" : undefined}
+        style={{
+          width: "100%",
+          borderCollapse: "separate",
+          borderSpacing: 0,
+          fontSize: "13px",
+        }}
+      >
         <thead>
           <tr>
             {columns.map((col) => (
@@ -97,17 +114,41 @@ export function DataTable<T extends { id: string }>({
                     handleSort(col);
                   }
                 }}
+                style={{
+                  padding: "14px 16px",
+                  background: "#f8fafc",
+                  color: "#64748b",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                  textAlign: col.numeric ? "right" : "left",
+                  whiteSpace: "nowrap",
+                  borderBottom: "1px solid #e8edf3",
+                  cursor: col.nosort ? "default" : "pointer",
+                  userSelect: "none",
+                }}
               >
                 {col.label}
-                {sortKey === col.key ? (sortAsc ? " ▲" : " ▼") : ""}
+                {sortKey === col.key ? (
+                  <span style={{ color: "#2563eb", marginLeft: "5px" }}>
+                    {sortAsc ? "▲" : "▼"}
+                  </span>
+                ) : !col.nosort ? (
+                  <span style={{ color: "#cbd5e1", marginLeft: "5px" }}>
+                    ↕
+                  </span>
+                ) : ""}
               </th>
             ))}
           </tr>
         </thead>
+
         <tbody>
           {visibleRows.length > 0 ? (
             visibleRows.map((row) => {
               const isSelected = selectedRowId === row.id;
+
               return (
                 <tr
                   key={row.id}
@@ -139,13 +180,32 @@ export function DataTable<T extends { id: string }>({
                       onRowClick(row);
                     }
                   }}
+                  style={{
+                    background: isSelected ? "#eff6ff" : "#ffffff",
+                    cursor: onRowClick ? "pointer" : "default",
+                    transition: "background 0.15s ease",
+                    outline: "none",
+                  }}
                 >
                   {columns.map((col) => {
                     const raw = (row as Record<string, unknown>)[col.key];
+
                     return (
                       <td
                         key={col.key}
                         className={col.numeric ? "num" : undefined}
+                        style={{
+                          padding: "14px 16px",
+                          color: "#334155",
+                          fontSize: "13px",
+                          textAlign: col.numeric ? "right" : "left",
+                          borderBottom: "1px solid #f0f2f5",
+                          whiteSpace: "nowrap",
+                          borderLeft:
+                            isSelected && col === columns[0]
+                              ? "3px solid #2563eb"
+                              : "3px solid transparent",
+                        }}
                       >
                         {col.render
                           ? col.render(row)
@@ -160,7 +220,16 @@ export function DataTable<T extends { id: string }>({
             })
           ) : (
             <tr>
-              <td className="empty" colSpan={columns.length}>
+              <td
+                className="empty"
+                colSpan={columns.length}
+                style={{
+                  padding: "40px 16px",
+                  textAlign: "center",
+                  color: "#94a3b8",
+                  fontSize: "13px",
+                }}
+              >
                 {emptyText}
               </td>
             </tr>
@@ -170,14 +239,38 @@ export function DataTable<T extends { id: string }>({
       </table>
 
       {paged && (
-        <div className="ops-pg">
-          Rows per page{" "}
+        <div
+          className="ops-pg"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            flexWrap: "wrap",
+            gap: "12px",
+            padding: "14px 16px",
+            background: "#ffffff",
+            borderTop: "1px solid #e8edf3",
+            fontSize: "12px",
+            color: "#64748b",
+          }}
+        >
+          <span>Rows per page</span>
+
           <select
             aria-label="Rows per page"
             value={pageSize}
             onChange={(e) => {
               setPageSize(Number(e.target.value));
               setPage(0);
+            }}
+            style={{
+              padding: "6px 10px",
+              border: "1px solid #dce3eb",
+              borderRadius: "6px",
+              background: "#ffffff",
+              color: "#334155",
+              fontSize: "12px",
+              outline: "none",
             }}
           >
             {[10, 25, 50].map((n) => (
@@ -186,24 +279,50 @@ export function DataTable<T extends { id: string }>({
               </option>
             ))}
           </select>
-          <span>
+
+          <span style={{ fontWeight: 500, color: "#475569" }}>
             {sortedRows.length ? safePage * effectivePp + 1 : 0}–
             {Math.min(sortedRows.length, safePage * effectivePp + effectivePp)}{" "}
             of {sortedRows.length}
           </span>
+
           <button
             type="button"
             disabled={safePage === 0}
             aria-label="Previous page"
             onClick={() => setPage((p) => Math.max(0, p - 1))}
+            style={{
+              width: "30px",
+              height: "30px",
+              border: "1px solid #e2e8f0",
+              borderRadius: "6px",
+              background: "#ffffff",
+              color: "#334155",
+              fontSize: "19px",
+              cursor: safePage === 0 ? "not-allowed" : "pointer",
+              opacity: safePage === 0 ? 0.4 : 1,
+            }}
           >
             ‹
           </button>
+
           <button
             type="button"
             disabled={safePage + 1 >= totalPages}
             aria-label="Next page"
             onClick={() => setPage((p) => p + 1)}
+            style={{
+              width: "30px",
+              height: "30px",
+              border: "1px solid #e2e8f0",
+              borderRadius: "6px",
+              background: "#ffffff",
+              color: "#334155",
+              fontSize: "19px",
+              cursor:
+                safePage + 1 >= totalPages ? "not-allowed" : "pointer",
+              opacity: safePage + 1 >= totalPages ? 0.4 : 1,
+            }}
           >
             ›
           </button>
