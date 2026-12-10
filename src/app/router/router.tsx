@@ -15,20 +15,13 @@ import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
 import PayMerchantPage from "../../features/wallet/pages/PayMerchantPage";
 import ProfilePage from "../../features/wallet/pages/ProfilePage";
 import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
+import StatementPage from "../../features/wallet/pages/StatementPage";
 import TransactionsPage from "../../features/wallet/pages/TransactionsPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
 import CustomerLayout from "../../layouts/CustomerLayout/CustomerLayout";
 import OperationsLayout from "../../layouts/OperationsLayout/OperationsLayout";
 import { PrivateRoute, RootRedirect } from "./PrivateRoute";
 import { ROUTES } from "./routes";
-
-function PlaceholderPage({ title }: { title: string }) {
-  return (
-    <div>
-      <h1 className="text-2xl font-semibold">{title}</h1>
-    </div>
-  );
-}
 
 function NotFoundPage() {
   const { isAuthenticated, logout } = useAuth();
@@ -121,7 +114,7 @@ export const router = createBrowserRouter([
           },
           {
             path: ROUTES.CUSTOMER.STATEMENTS,
-            element: <PlaceholderPage title="Statements" />,
+            element: <StatementPage />,
           },
           {
             path: ROUTES.CUSTOMER.PROFILE,

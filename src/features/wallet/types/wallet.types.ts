@@ -207,6 +207,38 @@ export interface UserDeviceSession {
   signedInAt: string;
 }
 
+export type StatementExportFormat = "PDF" | "CSV";
+export type StatementSortOrder = "NEWEST" | "OLDEST";
+export type StatementTransactionTypeFilter = "ALL" | TransactionType;
+
+export interface StatementEntry {
+  transaction: WalletTransaction;
+  runningBalancePaise: number;
+}
+
+export interface StatementSummaryTotals {
+  openingBalancePaise: number;
+  totalCreditsPaise: number;
+  totalDebitsPaise: number;
+  closingBalancePaise: number;
+}
+
+export interface StatementExportRecord {
+  id: string;
+  userId: string;
+  walletId: string;
+  ownerName: string;
+  fromDate: string;
+  toDate: string;
+  format: StatementExportFormat;
+  status: "Ready";
+  sha256: string;
+  requestedAt: string;
+  entryCount: number;
+  totals: StatementSummaryTotals;
+  entries: StatementEntry[];
+}
+
 export type ContactVerificationChannel = "MOBILE" | "EMAIL";
 
 export interface ContactVerificationState {
