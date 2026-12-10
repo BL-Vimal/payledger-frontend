@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
@@ -42,6 +43,64 @@ const ROLE_OPTIONS: {
   },
 ];
 
+/* ---------- Validation rules ---------- */
+const NAME_REGEX = /^[A-Z][a-zA-Z ]*$/; // must start with a capital letter
+const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@gmail\.com$/i; // must end with @gmail.com
+const MOBILE_REGEX = /^[789]\d{9}$/; // 10 digits, starts with 7, 8 or 9
+const PASSWORD_REGEX =
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$/;
+
+const NAME_MSG = "Must start with a capital letter (letters only)";
+const EMAIL_MSG = "Email must end with @gmail.com (e.g. email@gmail.com)";
+const MOBILE_MSG = "Must be 10 digits and start with 7, 8 or 9";
+const PASSWORD_MSG =
+  "Min 8 characters with uppercase, lowercase, number and special character";
+const CONFIRM_MSG = "Passwords do not match";
+
+function FieldError({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <span
+      role="alert"
+      className="text-[11px] font-normal"
+      style={{ color: "var(--bad)" }}
+    >
+      {message}
+    </span>
+  );
+}
+
+function EyeIcon({ open }: { open: boolean }) {
+  return open ? (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M1 1l22 22" />
+    </svg>
+  ) : (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 export function RegisterForm({
   firstName,
   lastName,
@@ -63,6 +122,61 @@ export function RegisterForm({
   onRoleChange,
   onSubmit,
 }: RegisterFormProps) {
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  // Show an error once the user typed something, or after a submit attempt
+  const firstNameError =
+    (firstName || submitAttempted) && !NAME_REGEX.test(firstName.trim())
+      ? NAME_MSG
+      : null;
+  const lastNameError =
+    (lastName || submitAttempted) && !NAME_REGEX.test(lastName.trim())
+      ? NAME_MSG
+      : null;
+  const emailError =
+    (email || submitAttempted) && !EMAIL_REGEX.test(email.trim())
+      ? EMAIL_MSG
+      : null;
+  const mobileError =
+    (mobile || submitAttempted) && !MOBILE_REGEX.test(mobile)
+      ? MOBILE_MSG
+      : null;
+  const passwordError =
+    (password || submitAttempted) && !PASSWORD_REGEX.test(password)
+      ? PASSWORD_MSG
+      : null;
+  const confirmError =
+    (confirmPassword || submitAttempted) && confirmPassword !== password
+      ? CONFIRM_MSG
+      : null;
+
+  const hasErrors =
+    !!firstNameError ||
+    !!lastNameError ||
+    !!emailError ||
+    !!mobileError ||
+    !!passwordError ||
+    !!confirmError;
+
+  const handleSubmit = (e: FormEvent) => {
+    setSubmitAttempted(true);
+    if (
+      !NAME_REGEX.test(firstName.trim()) ||
+      !NAME_REGEX.test(lastName.trim()) ||
+      !EMAIL_REGEX.test(email.trim()) ||
+      !MOBILE_REGEX.test(mobile) ||
+      !PASSWORD_REGEX.test(password) ||
+      confirmPassword !== password ||
+      hasErrors
+    ) {
+      e.preventDefault();
+      return;
+    }
+    void onSubmit(e);
+  };
+
   return (
     <div className="space-y-4">
       {errorMsg && (
@@ -80,7 +194,7 @@ export function RegisterForm({
         </div>
       )}
 
-      <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3.5">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-xs font-semibold">
             <span>First name</span>
@@ -88,17 +202,18 @@ export function RegisterForm({
               type="text"
               value={firstName}
               onChange={(e) => onFirstNameChange(e.target.value)}
-              placeholder="Rohan"
+              placeholder="enter your FirstName"
               maxLength={100}
               autoComplete="given-name"
               required
               className="w-full rounded-md border px-3 py-2 text-sm font-normal"
               style={{
-                borderColor: "var(--line-2)",
+                borderColor: firstNameError ? "var(--bad)" : "var(--line-2)",
                 backgroundColor: "var(--surface-2)",
                 color: "var(--ink)",
               }}
             />
+            <FieldError message={firstNameError} />
           </label>
 
           <label className="flex flex-col gap-1.5 text-xs font-semibold">
@@ -107,17 +222,18 @@ export function RegisterForm({
               type="text"
               value={lastName}
               onChange={(e) => onLastNameChange(e.target.value)}
-              placeholder="Sharma"
+              placeholder="Enter your LastName"
               maxLength={100}
               autoComplete="family-name"
               required
               className="w-full rounded-md border px-3 py-2 text-sm font-normal"
               style={{
-                borderColor: "var(--line-2)",
+                borderColor: lastNameError ? "var(--bad)" : "var(--line-2)",
                 backgroundColor: "var(--surface-2)",
                 color: "var(--ink)",
               }}
             />
+            <FieldError message={lastNameError} />
           </label>
         </div>
 
@@ -127,7 +243,7 @@ export function RegisterForm({
             type="text"
             value={username}
             onChange={(e) => onUsernameChange(e.target.value)}
-            placeholder="rohan_sharma (3-64 characters)"
+            placeholder="enter your userName(3-64 characters)"
             minLength={3}
             maxLength={64}
             autoComplete="username"
@@ -147,16 +263,17 @@ export function RegisterForm({
             type="email"
             value={email}
             onChange={(e) => onEmailChange(e.target.value)}
-            placeholder="you@example.com"
+            placeholder="you@gmail.com"
             autoComplete="email"
             required
             className="w-full rounded-md border px-3 py-2 text-sm font-normal"
             style={{
-              borderColor: "var(--line-2)",
+              borderColor: emailError ? "var(--bad)" : "var(--line-2)",
               backgroundColor: "var(--surface-2)",
               color: "var(--ink)",
             }}
           />
+          <FieldError message={emailError} />
         </label>
 
         <label className="flex flex-col gap-1.5 text-xs font-semibold">
@@ -164,18 +281,21 @@ export function RegisterForm({
           <input
             type="tel"
             value={mobile}
-            onChange={(e) => onMobileChange(e.target.value)}
-            placeholder="10 digits starting with 6-9"
+            onChange={(e) =>
+              onMobileChange(e.target.value.replace(/\D/g, "").slice(0, 10))
+            }
+            placeholder="10 digits starting with 7, 8 or 9"
             inputMode="numeric"
             maxLength={10}
             required
             className="w-full rounded-md border px-3 py-2 text-sm font-normal tabular-nums"
             style={{
-              borderColor: "var(--line-2)",
+              borderColor: mobileError ? "var(--bad)" : "var(--line-2)",
               backgroundColor: "var(--surface-2)",
               color: "var(--ink)",
             }}
           />
+          <FieldError message={mobileError} />
         </label>
 
         <div className="flex flex-col gap-1.5 text-xs font-semibold">
@@ -213,42 +333,68 @@ export function RegisterForm({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5 text-xs font-semibold">
             <span>Password</span>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => onPasswordChange(e.target.value)}
-              placeholder="Min. 8 characters"
-              minLength={8}
-              maxLength={128}
-              autoComplete="new-password"
-              required
-              className="w-full rounded-md border px-3 py-2 text-sm font-normal"
-              style={{
-                borderColor: "var(--line-2)",
-                backgroundColor: "var(--surface-2)",
-                color: "var(--ink)",
-              }}
-            />
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => onPasswordChange(e.target.value)}
+                placeholder="Min. 8 characters"
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                required
+                className="w-full rounded-md border px-3 py-2 pr-10 text-sm font-normal"
+                style={{
+                  borderColor: passwordError ? "var(--bad)" : "var(--line-2)",
+                  backgroundColor: "var(--surface-2)",
+                  color: "var(--ink)",
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0"
+                style={{ color: "var(--ink-2)" }}
+              >
+                <EyeIcon open={showPassword} />
+              </button>
+            </div>
+            <FieldError message={passwordError} />
           </label>
 
           <label className="flex flex-col gap-1.5 text-xs font-semibold">
             <span>Confirm password</span>
-            <input
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => onConfirmPasswordChange(e.target.value)}
-              placeholder="Re-enter password"
-              minLength={8}
-              maxLength={128}
-              autoComplete="new-password"
-              required
-              className="w-full rounded-md border px-3 py-2 text-sm font-normal"
-              style={{
-                borderColor: "var(--line-2)",
-                backgroundColor: "var(--surface-2)",
-                color: "var(--ink)",
-              }}
-            />
+            <div className="relative">
+              <input
+                type={showConfirmPassword ? "text" : "password"}
+                value={confirmPassword}
+                onChange={(e) => onConfirmPasswordChange(e.target.value)}
+                placeholder="Re-enter password"
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                required
+                className="w-full rounded-md border px-3 py-2 pr-10 text-sm font-normal"
+                style={{
+                  borderColor: confirmError ? "var(--bad)" : "var(--line-2)",
+                  backgroundColor: "var(--surface-2)",
+                  color: "var(--ink)",
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                aria-label={
+                  showConfirmPassword ? "Hide password" : "Show password"
+                }
+                className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer border-0 bg-transparent p-0"
+                style={{ color: "var(--ink-2)" }}
+              >
+                <EyeIcon open={showConfirmPassword} />
+              </button>
+            </div>
+            <FieldError message={confirmError} />
           </label>
         </div>
 
