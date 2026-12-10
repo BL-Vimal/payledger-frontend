@@ -165,6 +165,64 @@ export interface PayMerchantResult {
   transaction: WalletTransaction;
 }
 
+export interface UserKycRecord {
+  userId: string;
+  aadhaarNumber: string;
+  maskedAadhaar: string;
+  panNumber: string;
+  maskedPan: string;
+  kycStatus: KycStatus;
+  tier: WalletTierCode;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  reviewedByName?: string | null;
+  reviewerNote?: string | null;
+}
+
+export type CustomerKycDecisionStatus = "Pending" | "Approved" | "Rejected";
+
+export interface CustomerKycQueueItem {
+  id: string;
+  userId: string;
+  customerName: string;
+  maskedMobile: string;
+  maskedAadhaar: string;
+  maskedPan: string;
+  status: CustomerKycDecisionStatus;
+  submittedAt: string;
+  decidedAt?: string | null;
+  decidedByName?: string | null;
+  decisionNote?: string | null;
+}
+
+export interface SubmitKycPayload {
+  aadhaarNumber: string;
+  panNumber: string;
+}
+
+export interface UserDeviceSession {
+  id: string;
+  deviceName: string;
+  lastUsedAt: string;
+  signedInAt: string;
+}
+
+export type ContactVerificationChannel = "MOBILE" | "EMAIL";
+
+export interface ContactVerificationState {
+  mobileVerified: boolean;
+  emailVerified: boolean;
+  mobileVerifiedAt?: string | null;
+  emailVerifiedAt?: string | null;
+}
+
+export interface SendOtpResult {
+  channel: ContactVerificationChannel;
+  maskedTarget: string;
+  expiresInSeconds: number;
+  testOtpCode?: string;
+}
+
 export const FAILURE_REASON_LABELS: Record<string, string> = {
   INSUFFICIENT_FUNDS: "Insufficient balance",
   LIMIT_EXCEEDED: "Daily limit exceeded",
@@ -196,8 +254,8 @@ export const TRANSACTION_STATUS_LABELS: Record<TransactionStatus, string> = {
 
 export const KYC_STATUS_LABELS: Record<KycStatus, string> = {
   NOT_STARTED: "Not started",
-  SUBMITTED: "Submitted",
-  RECOMMENDED: "Under review",
+  SUBMITTED: "Pending review",
+  RECOMMENDED: "Pending review",
   APPROVED: "Full KYC approved",
   REJECTED: "Rejected",
 };

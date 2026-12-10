@@ -13,6 +13,7 @@ import OpsSettingsPage from "../../features/operations/pages/OpsSettingsPage";
 import OpsTransactionsPage from "../../features/operations/pages/OpsTransactionsPage";
 import AddMoneyPage from "../../features/wallet/pages/AddMoneyPage";
 import PayMerchantPage from "../../features/wallet/pages/PayMerchantPage";
+import ProfilePage from "../../features/wallet/pages/ProfilePage";
 import SendMoneyPage from "../../features/wallet/pages/SendMoneyPage";
 import TransactionsPage from "../../features/wallet/pages/TransactionsPage";
 import WalletPage from "../../features/wallet/pages/WalletPage";
@@ -124,7 +125,7 @@ export const router = createBrowserRouter([
           },
           {
             path: ROUTES.CUSTOMER.PROFILE,
-            element: <PlaceholderPage title="Profile" />,
+            element: <ProfilePage />,
           },
         ],
       },

@@ -3,7 +3,7 @@ import env from "../../app/config/env";
 
 const axiosInstance = axios.create({
   baseURL: env.apiBaseUrl,
-  timeout: 10000,
+  timeout: 50000,
   headers: {
     "Content-Type": "application/json",
   },

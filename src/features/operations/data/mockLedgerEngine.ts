@@ -1008,7 +1008,7 @@ function settle(day: number, at: number): void {
       status: st,
       at: 60 + i * 170,
       docs: [
-        ["Aadhaar", `XXXX XXXX ${String(1000 + Math.floor(rnd() * 8999))}`],
+        ["Aadhaar", `XXXX XXXX  ${String(1000 + Math.floor(rnd() * 8999))}`],
         ["PAN", `XXXXX${String(1000 + Math.floor(rnd() * 8999))}K`],
         ["Selfie", "Liveness check passed"],
       ],
