@@ -13,6 +13,7 @@ import {
   fetchContactVerification,
   fetchUserKyc,
   formatAadhaarInput,
+  formatPanInput,
   generateUserKycIds,
   sendContactOtp,
   submitUserKyc,
@@ -208,11 +209,7 @@ export function useProfileKyc(): UseProfileKycReturn {
   };
 
   const handlePanChange = (value: string) => {
-    const cleaned = value
-      .replace(/[^a-zA-Z0-9]/g, "")
-      .toUpperCase()
-      .slice(0, 10);
-    setPanInput(cleaned);
+    setPanInput(formatPanInput(value));
     setErrorMsg(null);
     setSuccessMsg(null);
   };
@@ -254,9 +251,23 @@ export function useProfileKyc(): UseProfileKycReturn {
       return;
     }
 
+    const cleanAadhaar = aadhaarInput.replace(/\D/g, "");
+    if (!/^\d{16}$/.test(cleanAadhaar)) {
+      setErrorMsg("Enter a valid 16-digit Aadhaar number.");
+      return;
+    }
+
+    const cleanPan = panInput.trim().toUpperCase();
+    if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
+      setErrorMsg(
+        "Enter a valid PAN number: 5 letters, 4 digits, 1 letter (example: ABCDE1234F)."
+      );
+      return;
+    }
+
     submitMutation.mutate({
       aadhaarNumber: aadhaarInput,
-      panNumber: panInput,
+      panNumber: cleanPan,
     });
   };
 

@@ -1979,12 +1979,25 @@ export function formatAadhaarInput(raw: string): string {
   return parts ? parts.join(" ") : "";
 }
 
+export function formatPanInput(raw: string): string {
+  const clean = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  let formatted = "";
+  for (const ch of clean) {
+    const pos = formatted.length;
+    if (pos >= 10) break;
+    if (pos < 5 || pos === 9) {
+      if (/[A-Z]/.test(ch)) formatted += ch;
+    } else if (/[0-9]/.test(ch)) {
+      formatted += ch;
+    }
+  }
+  return formatted;
+}
+
 export function maskAadhaarNumber(aadhaar: string): string {
   const digits = aadhaar.replace(/\D/g, "");
   const last4 = digits.slice(-4).padStart(4, "0");
-  return digits.length > 12
-    ? `XXXX XXXX XXXX ${last4}`
-    : `XXXX XXXX ${last4}`;
+  return `XXXX XXXX XXXX ${last4}`;
 }
 
 export function maskPanNumber(pan: string): string {
@@ -2008,9 +2021,10 @@ export function generateUserKycIds(
 
   const firstDigit = 2 + (h1 % 8);
   const part1 = `${firstDigit}${String(h1 % 1000).padStart(3, "0")}`;
-  const part2 = String(Math.floor(h2 / 10000) % 10000).padStart(4, "0");
-  const part3 = String(h2 % 10000).padStart(4, "0");
-  const aadhaarNumber = `${part1} ${part2} ${part3}`;
+  const part2 = String(Math.floor(h1 / 1000) % 10000).padStart(4, "0");
+  const part3 = String(Math.floor(h2 / 10000) % 10000).padStart(4, "0");
+  const part4 = String(h2 % 10000).padStart(4, "0");
+  const aadhaarNumber = `${part1} ${part2} ${part3} ${part4}`;
 
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const cleanName = fullName.replace(/[^A-Za-z]/g, "").toUpperCase();
@@ -2151,6 +2165,9 @@ export async function fetchUserKyc(): Promise<UserKycRecord> {
   if (!USE_MOCK_DATA) {
     try {
       const response = await axiosInstance.get<UserKycRecord>("/wallet/kyc");
+      if (typeof window !== "undefined" && response.data) {
+        localStorage.setItem(getScopedKycKey(), JSON.stringify(response.data));
+      }
       return response.data;
     } catch (error) {
       if (!isOfflineNetworkError(error)) {
@@ -2168,31 +2185,37 @@ export async function submitUserKyc(
   const cleanDigits = payload.aadhaarNumber.replace(/\D/g, "");
   const cleanPan = payload.panNumber.trim().toUpperCase();
 
-  if (!/^[2-9](?:\d{11}|\d{15})$/.test(cleanDigits)) {
+  if (!/^\d{16}$/.test(cleanDigits)) {
     throw {
-      message:
-        "Enter a valid 12-digit Aadhaar number or 16-digit VID (cannot start with 0 or 1).",
+      message: "Enter a valid 16-digit Aadhaar number.",
       statusCode: 400,
     };
   }
 
   if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(cleanPan)) {
     throw {
-      message: "Enter a valid 10-character PAN number (example: ABCDE1234F).",
+      message:
+        "Enter a valid PAN number: 5 letters, 4 digits, 1 letter (example: ABCDE1234F).",
       statusCode: 400,
     };
   }
 
   if (!USE_MOCK_DATA) {
     try {
-      const response = await axiosInstance.post<{
-        kyc: UserKycRecord;
-        summary: WalletSummary;
-      }>("/wallet/kyc", {
+      const response = await axiosInstance.post<
+        { kyc: UserKycRecord; summary?: WalletSummary } | UserKycRecord
+      >("/wallet/kyc", {
         aadhaarNumber: formatAadhaarInput(cleanDigits),
         panNumber: cleanPan,
       });
-      return response.data;
+      const data = response.data;
+      const kyc = "kyc" in data ? data.kyc : data;
+      const summary =
+        "kyc" in data && data.summary ? data.summary : getStoredMockWallet();
+      if (typeof window !== "undefined" && kyc) {
+        localStorage.setItem(getScopedKycKey(), JSON.stringify(kyc));
+      }
+      return { kyc, summary };
     } catch (error) {
       if (!isOfflineNetworkError(error)) {
         throw handleApiError(error);
@@ -2249,6 +2272,60 @@ export async function submitUserKyc(
   }
 
   return { kyc: nextKyc, summary: nextWallet };
+}
+
+export async function fetchOpsKycQueue(): Promise<CustomerKycQueueItem[]> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<
+        CustomerKycQueueItem[] | { items: CustomerKycQueueItem[] }
+      >("/ops/kyc");
+      const raw = response.data;
+      return Array.isArray(raw) ? raw : raw.items ?? [];
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return getCustomerKycQueue();
+}
+
+export async function decideOpsKycSubmission({
+  kycId,
+  decision,
+  opsUserName,
+  note,
+}: {
+  kycId: string;
+  decision: Extract<CustomerKycDecisionStatus, "Approved" | "Rejected">;
+  opsUserName: string;
+  note?: string;
+}): Promise<CustomerKycQueueItem> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<CustomerKycQueueItem>(
+        `/ops/kyc/${encodeURIComponent(kycId)}/decide`,
+        {
+          decision,
+          note: note?.trim() || undefined,
+        }
+      );
+      return response.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return decideCustomerKycSubmission({
+    kycId,
+    decision,
+    opsUserName,
+    note,
+  });
 }
 
 export function decideCustomerKycSubmission({

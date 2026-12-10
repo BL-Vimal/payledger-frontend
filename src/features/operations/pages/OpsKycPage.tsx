@@ -1,9 +1,13 @@
 import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ApiError } from "../../../shared/types/api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import {
-  decideCustomerKycSubmission,
+  decideOpsKycSubmission,
+  fetchOpsKycQueue,
   getCustomerKycQueue,
 } from "../../wallet/api/wallet.api";
+import { WALLET_QUERY_KEYS } from "../../wallet/hooks/useWallet";
 import {
   formatWalletTimestamp,
   type CustomerKycQueueItem,
@@ -77,6 +81,7 @@ const COLUMNS: DataTableColumn<KycRow>[] = [
 ];
 
 function OpsKycPage() {
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const opsAdminName = user?.name || user?.username || "Operations Admin";
   const [decisionNote, setDecisionNote] = useState("");
@@ -88,9 +93,44 @@ function OpsKycPage() {
     selectedKycId,
     setSelectedKycId,
   } = useOperations();
-  void version;
 
-  const customerQueue: CustomerKycQueueItem[] = getCustomerKycQueue();
+  const kycQueueQuery = useQuery<CustomerKycQueueItem[], ApiError>({
+    queryKey: ["ops", "kyc", version] as const,
+    queryFn: fetchOpsKycQueue,
+    staleTime: 15_000,
+    retry: 1,
+  });
+
+  const decideMutation = useMutation<
+    CustomerKycQueueItem,
+    ApiError,
+    { decision: "Approved" | "Rejected"; kycId: string; note: string }
+  >({
+    mutationFn: ({ kycId, decision, note }) =>
+      decideOpsKycSubmission({
+        kycId,
+        decision,
+        opsUserName: opsAdminName,
+        note,
+      }),
+    onSuccess: async (updated, variables) => {
+      setDecisionNote("");
+      showToast(
+        `${updated.customerName}: ${variables.decision} by ${updated.decidedByName || opsAdminName}.`
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["ops", "kyc"] }),
+        queryClient.invalidateQueries({ queryKey: WALLET_QUERY_KEYS.all }),
+      ]);
+      bumpVersion();
+    },
+    onError: (err) => {
+      showToast(err.message || "Could not save KYC decision.");
+    },
+  });
+
+  const customerQueue: CustomerKycQueueItem[] =
+    kycQueueQuery.data ?? getCustomerKycQueue();
 
   const customerRows: KycRow[] = customerQueue.map((item) => ({
     id: item.id,
@@ -133,24 +173,12 @@ function OpsKycPage() {
   const isMine = openKyc ? openKyc.maker === ME.id : false;
 
   const handleCustomerDecision = (decision: "Approved" | "Rejected") => {
-    if (!openCustomerKyc) return;
-    try {
-      const updated = decideCustomerKycSubmission({
-        kycId: openCustomerKyc.id,
-        decision,
-        opsUserName: opsAdminName,
-        note: decisionNote,
-      });
-      setDecisionNote("");
-      showToast(
-        `${updated.customerName}: ${decision} by ${opsAdminName}.`
-      );
-      bumpVersion();
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : "Could not save KYC decision."
-      );
-    }
+    if (!openCustomerKyc || decideMutation.isPending) return;
+    decideMutation.mutate({
+      kycId: openCustomerKyc.id,
+      decision,
+      note: decisionNote,
+    });
   };
 
   return (
@@ -233,13 +261,15 @@ function OpsKycPage() {
                   <div className="ops-row" style={{ marginTop: "12px" }}>
                     <button
                       type="button"
+                      disabled={decideMutation.isPending}
                       className="ops-btn sm"
                       onClick={() => handleCustomerDecision("Approved")}
                     >
-                      Approve KYC
+                      {decideMutation.isPending ? "Saving…" : "Approve KYC"}
                     </button>
                     <button
                       type="button"
+                      disabled={decideMutation.isPending}
                       className="ops-btn sm d"
                       onClick={() => handleCustomerDecision("Rejected")}
                     >

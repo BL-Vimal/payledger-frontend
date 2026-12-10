@@ -8,6 +8,7 @@ import {
 } from "react";
 import Loader from "../../../shared/components/Loader/Loader";
 import { formatDeviceLastUsed } from "../../../shared/utils/deviceSessions";
+import { maskAadhaarNumber } from "../api/wallet.api";
 import { useProfileKyc } from "../hooks/useProfileKyc";
 import {
   formatWalletTimestamp,
@@ -485,7 +486,6 @@ function ProfilePage() {
     cancelEditing,
     handleAadhaarChange,
     handlePanChange,
-    handleGenerateTestIds,
     handleSubmitKyc,
     handleSendOtp,
     handleOtpInputChange,
@@ -790,8 +790,20 @@ function ProfilePage() {
           </div>
 
           <dl className="m-0 space-y-0.5">
-            <KeyValueRow label="Aadhaar" value={kyc.maskedAadhaar} mono />
-            <KeyValueRow label="PAN" value={kyc.maskedPan} mono />
+            <KeyValueRow
+              label="Aadhaar"
+              value={
+                kyc.submittedAt
+                  ? maskAadhaarNumber(kyc.aadhaarNumber || kyc.maskedAadhaar)
+                  : "XXXX XXXX XXXX XXXX"
+              }
+              mono
+            />
+            <KeyValueRow
+              label="PAN"
+              value={kyc.submittedAt ? kyc.maskedPan : "XXXXXXXXXX"}
+              mono
+            />
             <KeyValueRow label="Decision" value={decisionSummary} />
           </dl>
 
@@ -817,13 +829,13 @@ function ProfilePage() {
             >
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <label className="flex flex-col gap-1 text-xs font-semibold">
-                  <span>Aadhaar (12-digit or 16-digit VID)</span>
+                  <span>Aadhaar (16 digits)</span>
                   <input
                     type="text"
                     inputMode="numeric"
                     value={aadhaarInput}
                     onChange={(e) => handleAadhaarChange(e.target.value)}
-                    placeholder="2345 6789 0123"
+                    placeholder="1234 5678 9012 3456"
                     maxLength={19}
                     required
                     className="rounded-md border px-2.5 py-1.5 text-xs font-medium"
@@ -837,7 +849,7 @@ function ProfilePage() {
                 </label>
 
                 <label className="flex flex-col gap-1 text-xs font-semibold">
-                  <span>PAN (10 characters)</span>
+                  <span>PAN (5 letters, 4 digits, 1 letter)</span>
                   <input
                     type="text"
                     value={panInput}
@@ -886,19 +898,6 @@ function ProfilePage() {
                   }}
                 >
                   {isSubmitting ? "Submitting…" : "Submit KYC"}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleGenerateTestIds}
-                  className="rounded-md border px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
-                  style={{
-                    borderColor: "var(--line-2)",
-                    backgroundColor: "var(--surface-2)",
-                    color: "var(--ink)",
-                  }}
-                >
-                  Generate test IDs
                 </button>
 
                 {isEditing && (
