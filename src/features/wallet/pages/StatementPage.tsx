@@ -83,6 +83,20 @@ function SummaryMetricCard({
   );
 }
 
+function getExportStatusColor(status: string): string {
+  const normalized = status.toLowerCase();
+  if (normalized === "failed") return "var(--bad)";
+  if (normalized === "pending" || normalized === "processing") {
+    return "var(--warn)";
+  }
+  return "var(--ok)";
+}
+
+function isExportPending(status: string): boolean {
+  const normalized = status.toLowerCase();
+  return normalized === "pending" || normalized === "processing";
+}
+
 /**
  * Customer Account Statement page (prototype screen C7).
  * Shows period opening/credits/debits/closing balance cards, date & type filters,
@@ -109,6 +123,7 @@ function StatementPage() {
     isError,
     error,
     statusMsg,
+    exportErrorMsg,
     setFromDate,
     setToDate,
     setTypeFilter,
@@ -121,6 +136,7 @@ function StatementPage() {
     handleGenerateExport,
     handleDirectDownload,
     handleDownloadRecord,
+    handleRefreshExportStatus,
   } = useStatement();
 
   const [selectedJournalTx, setSelectedJournalTx] =
@@ -214,8 +230,9 @@ function StatementPage() {
           </button>
           <button
             type="button"
-            onClick={() => handleDirectDownload("PDF")}
-            className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+            disabled={isExporting}
+            onClick={() => void handleDirectDownload("PDF")}
+            className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               borderColor: "var(--line-2)",
               backgroundColor: "var(--surface)",
@@ -226,8 +243,9 @@ function StatementPage() {
           </button>
           <button
             type="button"
-            onClick={() => handleDirectDownload("CSV")}
-            className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer"
+            disabled={isExporting}
+            onClick={() => void handleDirectDownload("CSV")}
+            className="rounded-md border px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             style={{
               borderColor: "var(--line-2)",
               backgroundColor: "var(--surface)",
@@ -251,6 +269,21 @@ function StatementPage() {
           }}
         >
           {statusMsg}
+        </div>
+      )}
+
+      {exportErrorMsg && (
+        <div
+          role="alert"
+          className="rounded-lg border px-3.5 py-2 text-xs font-medium"
+          style={{
+            backgroundColor:
+              "color-mix(in srgb, var(--bad) 12%, var(--surface))",
+            borderColor: "color-mix(in srgb, var(--bad) 35%, transparent)",
+            color: "var(--bad)",
+          }}
+        >
+          {exportErrorMsg}
         </div>
       )}
 
@@ -745,79 +778,103 @@ function StatementPage() {
                   </td>
                 </tr>
               ) : (
-                exportsHistory.map((item, idx) => (
-                  <tr
-                    key={item.id}
-                    className="border-t"
-                    style={{
-                      borderColor: "var(--line)",
-                      backgroundColor:
-                        idx % 2 === 1 ? "var(--surface-2)" : undefined,
-                    }}
-                  >
-                    <td
-                      className="whitespace-nowrap px-3 py-2.5 text-xs font-semibold"
-                      style={{ fontFamily: "var(--f-mono)" }}
+                exportsHistory.map((item, idx) => {
+                  const statusColor = getExportStatusColor(item.status);
+                  const pending = isExportPending(item.status);
+                  const failed = item.status.toLowerCase() === "failed";
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className="border-t"
+                      style={{
+                        borderColor: "var(--line)",
+                        backgroundColor:
+                          idx % 2 === 1 ? "var(--surface-2)" : undefined,
+                      }}
                     >
-                      {item.id}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-xs">
-                      {item.fromDate} to {item.toDate}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5">
-                      <span
-                        className="rounded px-2 py-0.5 text-[11px] font-semibold"
-                        style={{
-                          backgroundColor: "var(--surface-2)",
-                          border: "1px solid var(--line-2)",
-                        }}
+                      <td
+                        className="whitespace-nowrap px-3 py-2.5 text-xs font-semibold"
+                        style={{ fontFamily: "var(--f-mono)" }}
                       >
-                        {item.format}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
+                        {item.id}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-xs">
+                        {item.fromDate} to {item.toDate}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5">
                         <span
-                          className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                          className="rounded px-2 py-0.5 text-[11px] font-semibold"
                           style={{
-                            color: "var(--ok)",
-                            backgroundColor:
-                              "color-mix(in srgb, var(--ok) 15%, transparent)",
+                            backgroundColor: "var(--surface-2)",
+                            border: "1px solid var(--line-2)",
                           }}
                         >
-                          {item.status}
+                          {item.format}
                         </span>
-                        <span
-                          className="text-[11px]"
-                          style={{
-                            fontFamily: "var(--f-mono)",
-                            color: "var(--ink-3)",
-                          }}
-                          title={`SHA-256: ${item.sha256}`}
-                        >
-                          sha256:{item.sha256.slice(0, 12)}…
-                        </span>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-xs">
-                      {formatWalletTimestamp(item.requestedAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadRecord(item)}
-                        className="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer"
-                        style={{
-                          borderColor: "var(--primary)",
-                          backgroundColor: "var(--primary-soft)",
-                          color: "var(--primary)",
-                        }}
-                      >
-                        Download
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              color: statusColor,
+                              backgroundColor: `color-mix(in srgb, ${statusColor} 15%, transparent)`,
+                            }}
+                          >
+                            {item.status}
+                          </span>
+                          {item.sha256 && (
+                            <span
+                              className="text-[11px]"
+                              style={{
+                                fontFamily: "var(--f-mono)",
+                                color: "var(--ink-3)",
+                              }}
+                              title={`SHA-256: ${item.sha256}`}
+                            >
+                              sha256:{item.sha256.slice(0, 12)}…
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-xs">
+                        {formatWalletTimestamp(item.requestedAt)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                        {pending ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleRefreshExportStatus(item.id)}
+                            className="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer"
+                            style={{
+                              borderColor: "var(--warn)",
+                              backgroundColor:
+                                "color-mix(in srgb, var(--warn) 12%, transparent)",
+                              color: "var(--warn)",
+                            }}
+                          >
+                            Check status
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={failed || isExporting}
+                            onClick={() => void handleDownloadRecord(item)}
+                            className="rounded-md border px-2.5 py-1 text-xs font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                            style={{
+                              borderColor: "var(--primary)",
+                              backgroundColor: "var(--primary-soft)",
+                              color: "var(--primary)",
+                            }}
+                          >
+                            Download
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

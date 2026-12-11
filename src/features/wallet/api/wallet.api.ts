@@ -2,6 +2,12 @@ import axios from "axios";
 import axiosInstance from "../../../infrastructure/api/axiosInstance";
 import { handleApiError } from "../../../shared/utils/handleApiError";
 import {
+  buildStatementCsvContent,
+  buildStatementPdfBlob,
+  computeSha256Hex,
+  triggerBlobDownload,
+} from "../utils/statementExport";
+import {
   formatInr,
   type ContactVerificationChannel,
   type ContactVerificationState,
@@ -17,11 +23,22 @@ import {
   type SendMoneyPayload,
   type SendMoneyResult,
   type SendOtpResult,
+  type StatementEntriesResponse,
+  type StatementEntry,
+  type StatementExportFormat,
+  type StatementExportRecord,
+  type StatementSortOrder,
+  type StatementSummaryTotals,
+  type StatementTransactionTypeFilter,
   type SubmitKycPayload,
+  type TransactionDirection,
+  type TransactionStatus,
+  type TransactionType,
   type UserKycRecord,
   type WalletDataResult,
   type WalletSummary,
   type WalletTransaction,
+  type WalletTransactionsFilter,
 } from "../types/wallet.types";
 
 const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCKS === "true";
@@ -577,6 +594,7 @@ const STORAGE_TXNS_KEY = "payledger-mock-wallet-txns";
 const STORAGE_BACKEND_BAL_KEY = "payledger-backend-last-balance";
 const STORAGE_KYC_KEY = "payledger-mock-user-kyc";
 const STORAGE_KYC_QUEUE_KEY = "payledger-kyc-queue";
+const STORAGE_STATEMENT_EXPORTS_KEY = "payledger-statement-exports";
 const STORAGE_CONTACT_VERIFY_KEY = "payledger-mock-contact-verify";
 const STORAGE_OTP_CHALLENGE_KEY = "payledger-mock-otp-challenges";
 
@@ -2622,4 +2640,533 @@ export async function verifyContactOtp(
   localStorage.setItem(getScopedContactVerifyKey(), JSON.stringify(nextState));
 
   return nextState;
+}
+
+function loadLocalStatementExports(userId: string): StatementExportRecord[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+  const raw = localStorage.getItem(`${STORAGE_STATEMENT_EXPORTS_KEY}:${userId}`);
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StatementExportRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalStatementExports(
+  userId: string,
+  records: StatementExportRecord[]
+): void {
+  if (typeof window !== "undefined") {
+    localStorage.setItem(
+      `${STORAGE_STATEMENT_EXPORTS_KEY}:${userId}`,
+      JSON.stringify(records)
+    );
+  }
+}
+
+function normalizeStatementEntry(raw: Record<string, unknown>): StatementEntry {
+  if (raw.transaction && typeof raw.transaction === "object") {
+    return {
+      transaction: raw.transaction as WalletTransaction,
+      runningBalancePaise: Number(raw.runningBalancePaise ?? 0),
+    };
+  }
+
+  const rawType = String(raw.type ?? "TOPUP").toUpperCase();
+  const type: TransactionType =
+    rawType === "P2P" ||
+    rawType === "MERCHANT" ||
+    rawType === "REFUND" ||
+    rawType === "ADJUSTMENT"
+      ? (rawType as TransactionType)
+      : "TOPUP";
+
+  const rawDir = String(raw.direction ?? "CREDIT").toUpperCase();
+  const direction: TransactionDirection = rawDir === "DEBIT" ? "DEBIT" : "CREDIT";
+
+  const rawStatus = String(raw.status ?? "COMPLETED").toUpperCase();
+  const status: TransactionStatus =
+    rawStatus === "INITIATED" ||
+    rawStatus === "HELD" ||
+    rawStatus === "UNDER_REVIEW" ||
+    rawStatus === "FAILED" ||
+    rawStatus === "REVERSED"
+      ? (rawStatus as TransactionStatus)
+      : "COMPLETED";
+
+  const transaction: WalletTransaction = {
+    id: String(raw.transactionId ?? raw.id ?? `TXN-${Date.now()}`),
+    type,
+    direction,
+    amountPaise: Number(raw.amountPaise ?? 0),
+    feePaise: Number(raw.feePaise ?? 0),
+    counterpartyName: String(
+      raw.counterpartyName ?? raw.counterparty ?? "PayLedger"
+    ),
+    note: (raw.note ?? raw.memo ?? undefined) as string | undefined,
+    status,
+    createdAt: String(raw.postedAt ?? raw.createdAt ?? new Date().toISOString()),
+    idempotencyKey: raw.idempotencyKey as string | undefined,
+    journalId: (raw.journalId ?? null) as string | null,
+    journal: (raw.journal ?? null) as JournalEntrySummary | null,
+    steps: Array.isArray(raw.steps)
+      ? (raw.steps as SagaStep[])
+      : undefined,
+  };
+
+  return {
+    transaction,
+    runningBalancePaise: Number(raw.runningBalancePaise ?? 0),
+  };
+}
+
+function normalizeStatementStatusLabel(rawStatus: unknown): string {
+  const s = String(rawStatus ?? "Ready").trim();
+  const upper = s.toUpperCase();
+  if (upper === "READY" || upper === "COMPLETED") return "Ready";
+  if (upper === "PENDING" || upper === "QUEUED") return "Pending";
+  if (upper === "PROCESSING" || upper === "IN_PROGRESS") return "Processing";
+  if (upper === "FAILED" || upper === "ERROR") return "Failed";
+  return s || "Ready";
+}
+
+function normalizeStatementExportRecord(
+  raw: Record<string, unknown>
+): StatementExportRecord {
+  const rawFormat = String(raw.format ?? "PDF").toUpperCase();
+  const format: StatementExportFormat = rawFormat === "CSV" ? "CSV" : "PDF";
+
+  return {
+    id: String(raw.id ?? raw.statementId ?? `STM-${Date.now()}`),
+    userId: raw.userId ? String(raw.userId) : undefined,
+    walletId: raw.walletId ? String(raw.walletId) : undefined,
+    ownerName: raw.ownerName ? String(raw.ownerName) : undefined,
+    fromDate: String(raw.fromDate ?? raw.from ?? raw.periodFrom ?? ""),
+    toDate: String(raw.toDate ?? raw.to ?? raw.periodTo ?? ""),
+    format,
+    status: normalizeStatementStatusLabel(raw.status),
+    sha256: (raw.sha256 ?? raw.checksum ?? null) as string | null,
+    requestedAt: String(
+      raw.requestedAt ?? raw.createdAt ?? new Date().toISOString()
+    ),
+    downloadUrl: (raw.downloadUrl ?? null) as string | null,
+    entryCount:
+      typeof raw.entryCount === "number" ? raw.entryCount : undefined,
+    totals: raw.totals as StatementSummaryTotals | undefined,
+    entries: Array.isArray(raw.entries)
+      ? raw.entries.map((e) =>
+          normalizeStatementEntry(e as Record<string, unknown>)
+        )
+      : undefined,
+  };
+}
+
+function extractFilenameFromHeaders(
+  headers: Record<string, unknown> | undefined,
+  fallback: string
+): string {
+  if (!headers) return fallback;
+  const rawDisposition =
+    (headers["content-disposition"] as string | undefined) ??
+    (headers["Content-Disposition"] as string | undefined);
+  if (!rawDisposition) return fallback;
+
+  const utfMatch = rawDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].trim());
+    } catch {
+      return utfMatch[1].trim();
+    }
+  }
+  const plainMatch = rawDisposition.match(/filename="?([^";]+)"?/i);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
+export async function fetchStatementEntries({
+  fromDate,
+  toDate,
+  typeFilter,
+  directionFilter,
+  sortOrder,
+  page,
+  pageSize,
+}: {
+  fromDate: string;
+  toDate: string;
+  typeFilter: StatementTransactionTypeFilter;
+  directionFilter: WalletTransactionsFilter;
+  sortOrder: StatementSortOrder;
+  page: number;
+  pageSize: number;
+}): Promise<StatementEntriesResponse> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<Record<string, unknown>>(
+        "/statements/entries",
+        {
+          params: {
+            from: fromDate,
+            to: toDate,
+            fromDate,
+            toDate,
+            page: Math.max(0, page - 1),
+            size: pageSize,
+            sort: sortOrder === "OLDEST" ? "asc" : "desc",
+            ...(typeFilter !== "ALL" ? { type: typeFilter } : {}),
+            ...(directionFilter !== "ALL"
+              ? { direction: directionFilter }
+              : {}),
+          },
+        }
+      );
+
+      const data = response.data;
+      const rawItems = Array.isArray(data)
+        ? data
+        : ((data.entries ??
+            data.content ??
+            data.items ??
+            data.transactions ??
+            []) as unknown[]);
+
+      const entries = rawItems.map((item) =>
+        normalizeStatementEntry(item as Record<string, unknown>)
+      );
+
+      const totalsObj = (data.totals ?? data.summary ?? data) as Record<
+        string,
+        unknown
+      >;
+      const totalElements = Number(
+        data.totalElements ?? data.totalItems ?? data.totalCount ?? entries.length
+      );
+      const totalPages = Math.max(
+        1,
+        Number(data.totalPages ?? Math.ceil(totalElements / Math.max(1, pageSize)))
+      );
+
+      return {
+        totals: {
+          openingBalancePaise: Number(totalsObj.openingBalancePaise ?? 0),
+          totalCreditsPaise: Number(totalsObj.totalCreditsPaise ?? 0),
+          totalDebitsPaise: Number(totalsObj.totalDebitsPaise ?? 0),
+          closingBalancePaise: Number(totalsObj.closingBalancePaise ?? 0),
+        },
+        entries,
+        totalElements,
+        totalPages,
+        page,
+        size: pageSize,
+        fromBackend: true,
+      };
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return {
+    totals: {
+      openingBalancePaise: 0,
+      totalCreditsPaise: 0,
+      totalDebitsPaise: 0,
+      closingBalancePaise: 0,
+    },
+    entries: [],
+    totalElements: 0,
+    totalPages: 1,
+    page,
+    size: pageSize,
+    fromBackend: false,
+  };
+}
+
+export async function fetchStatementExports(
+  page = 0,
+  size = 20
+): Promise<StatementExportRecord[]> {
+  const { userId } = getActiveAuthIdentity();
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<
+        unknown[] | Record<string, unknown>
+      >("/statements", {
+        params: { page, size },
+      });
+      const data = response.data;
+      const rawList = Array.isArray(data)
+        ? data
+        : ((data.content ?? data.items ?? data.statements ?? []) as unknown[]);
+      return rawList.map((item) =>
+        normalizeStatementExportRecord(item as Record<string, unknown>)
+      );
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return loadLocalStatementExports(userId);
+}
+
+export async function fetchStatementExportById(
+  id: string
+): Promise<StatementExportRecord> {
+  const { userId } = getActiveAuthIdentity();
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<Record<string, unknown>>(
+        `/statements/${encodeURIComponent(id)}`
+      );
+      return normalizeStatementExportRecord(response.data);
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  const localMatch = loadLocalStatementExports(userId).find((r) => r.id === id);
+  if (!localMatch) {
+    throw { message: "Statement export not found.", statusCode: 404 };
+  }
+  return localMatch;
+}
+
+export async function generateStatementExport({
+  fromDate,
+  toDate,
+  format,
+  typeFilter,
+  directionFilter,
+  ownerName,
+  walletId,
+  totals,
+  entries,
+}: {
+  fromDate: string;
+  toDate: string;
+  format: StatementExportFormat;
+  typeFilter: StatementTransactionTypeFilter;
+  directionFilter: WalletTransactionsFilter;
+  ownerName: string;
+  walletId: string;
+  totals: StatementSummaryTotals;
+  entries: StatementEntry[];
+}): Promise<StatementExportRecord> {
+  const { userId } = getActiveAuthIdentity();
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<Record<string, unknown>>(
+        "/statements",
+        {
+          from: fromDate,
+          to: toDate,
+          fromDate,
+          toDate,
+          format,
+          ...(typeFilter !== "ALL" ? { type: typeFilter } : {}),
+          ...(directionFilter !== "ALL" ? { direction: directionFilter } : {}),
+        }
+      );
+      return normalizeStatementExportRecord(response.data);
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  const csvDigestInput = buildStatementCsvContent({
+    ownerName,
+    walletId,
+    fromDate,
+    toDate,
+    totals,
+    entries,
+  });
+  const sha256 = await computeSha256Hex(`${format}:${csvDigestInput}`);
+  const record: StatementExportRecord = {
+    id: `STM-${Math.floor(100000 + Math.random() * 900000)}`,
+    userId,
+    walletId,
+    ownerName,
+    fromDate,
+    toDate,
+    format,
+    status: "Ready",
+    sha256,
+    requestedAt: new Date().toISOString(),
+    entryCount: entries.length,
+    totals,
+    entries,
+  };
+
+  const existing = loadLocalStatementExports(userId);
+  saveLocalStatementExports(userId, [record, ...existing]);
+  return record;
+}
+
+function downloadStatementClientSide({
+  format,
+  ownerName,
+  walletId,
+  fromDate,
+  toDate,
+  totals,
+  entries,
+}: {
+  format: StatementExportFormat;
+  ownerName: string;
+  walletId: string;
+  fromDate: string;
+  toDate: string;
+  totals: StatementSummaryTotals;
+  entries: StatementEntry[];
+}): void {
+  const filename = `payledger-statement-${walletId}-${fromDate}-to-${toDate}.${format.toLowerCase()}`;
+  if (format === "CSV") {
+    const csvText = buildStatementCsvContent({
+      ownerName,
+      walletId,
+      fromDate,
+      toDate,
+      totals,
+      entries,
+    });
+    triggerBlobDownload(
+      new Blob([csvText], { type: "text/csv;charset=utf-8;" }),
+      filename
+    );
+    return;
+  }
+
+  const pdfBlob = buildStatementPdfBlob({
+    ownerName,
+    walletId,
+    fromDate,
+    toDate,
+    totals,
+    entries,
+  });
+  triggerBlobDownload(pdfBlob, filename);
+}
+
+export async function downloadStatementExportById({
+  record,
+  fallbackOwnerName,
+  fallbackWalletId,
+  fallbackTotals,
+  fallbackEntries,
+}: {
+  record: StatementExportRecord;
+  fallbackOwnerName: string;
+  fallbackWalletId: string;
+  fallbackTotals: StatementSummaryTotals;
+  fallbackEntries: StatementEntry[];
+}): Promise<void> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<Blob>(
+        `/statements/${encodeURIComponent(record.id)}/download`,
+        { responseType: "blob" }
+      );
+      const defaultExt = record.format.toLowerCase();
+      const fallbackName = `payledger-statement-${record.id}.${defaultExt}`;
+      const filename = extractFilenameFromHeaders(
+        response.headers as Record<string, unknown>,
+        fallbackName
+      );
+      triggerBlobDownload(response.data, filename);
+      return;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  downloadStatementClientSide({
+    format: record.format,
+    ownerName: record.ownerName ?? fallbackOwnerName,
+    walletId: record.walletId ?? fallbackWalletId,
+    fromDate: record.fromDate,
+    toDate: record.toDate,
+    totals: record.totals ?? fallbackTotals,
+    entries: record.entries ?? fallbackEntries,
+  });
+}
+
+export async function directDownloadStatement({
+  fromDate,
+  toDate,
+  format,
+  typeFilter,
+  directionFilter,
+  ownerName,
+  walletId,
+  totals,
+  entries,
+}: {
+  fromDate: string;
+  toDate: string;
+  format: StatementExportFormat;
+  typeFilter: StatementTransactionTypeFilter;
+  directionFilter: WalletTransactionsFilter;
+  ownerName: string;
+  walletId: string;
+  totals: StatementSummaryTotals;
+  entries: StatementEntry[];
+}): Promise<void> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<Blob>("/statements/download", {
+        params: {
+          from: fromDate,
+          to: toDate,
+          fromDate,
+          toDate,
+          format,
+          ...(typeFilter !== "ALL" ? { type: typeFilter } : {}),
+          ...(directionFilter !== "ALL"
+            ? { direction: directionFilter }
+            : {}),
+        },
+        responseType: "blob",
+      });
+      const fallbackName = `payledger-statement-${walletId}-${fromDate}-to-${toDate}.${format.toLowerCase()}`;
+      const filename = extractFilenameFromHeaders(
+        response.headers as Record<string, unknown>,
+        fallbackName
+      );
+      triggerBlobDownload(response.data, filename);
+      return;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  downloadStatementClientSide({
+    format,
+    ownerName,
+    walletId,
+    fromDate,
+    toDate,
+    totals,
+    entries,
+  });
 }

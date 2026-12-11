@@ -223,20 +223,31 @@ export interface StatementSummaryTotals {
   closingBalancePaise: number;
 }
 
+export interface StatementEntriesResponse {
+  totals: StatementSummaryTotals;
+  entries: StatementEntry[];
+  totalElements: number;
+  totalPages: number;
+  page: number;
+  size: number;
+  fromBackend: boolean;
+}
+
 export interface StatementExportRecord {
   id: string;
-  userId: string;
-  walletId: string;
-  ownerName: string;
+  userId?: string;
+  walletId?: string;
+  ownerName?: string;
   fromDate: string;
   toDate: string;
   format: StatementExportFormat;
-  status: "Ready";
-  sha256: string;
+  status: string;
+  sha256?: string | null;
   requestedAt: string;
-  entryCount: number;
-  totals: StatementSummaryTotals;
-  entries: StatementEntry[];
+  downloadUrl?: string | null;
+  entryCount?: number;
+  totals?: StatementSummaryTotals;
+  entries?: StatementEntry[];
 }
 
 export type ContactVerificationChannel = "MOBILE" | "EMAIL";
