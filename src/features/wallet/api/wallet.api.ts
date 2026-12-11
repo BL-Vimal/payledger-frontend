@@ -1992,7 +1992,7 @@ function hashUserSeed(input: string): number {
 }
 
 export function formatAadhaarInput(raw: string): string {
-  const digits = raw.replace(/\D/g, "").slice(0, 16);
+  const digits = raw.replace(/\D/g, "").slice(0, 12);
   const parts = digits.match(/.{1,4}/g);
   return parts ? parts.join(" ") : "";
 }
@@ -2015,7 +2015,7 @@ export function formatPanInput(raw: string): string {
 export function maskAadhaarNumber(aadhaar: string): string {
   const digits = aadhaar.replace(/\D/g, "");
   const last4 = digits.slice(-4).padStart(4, "0");
-  return `XXXX XXXX XXXX ${last4}`;
+  return `XXXX XXXX ${last4}`;
 }
 
 export function maskPanNumber(pan: string): string {
@@ -2040,9 +2040,8 @@ export function generateUserKycIds(
   const firstDigit = 2 + (h1 % 8);
   const part1 = `${firstDigit}${String(h1 % 1000).padStart(3, "0")}`;
   const part2 = String(Math.floor(h1 / 1000) % 10000).padStart(4, "0");
-  const part3 = String(Math.floor(h2 / 10000) % 10000).padStart(4, "0");
-  const part4 = String(h2 % 10000).padStart(4, "0");
-  const aadhaarNumber = `${part1} ${part2} ${part3} ${part4}`;
+  const part3 = String(h2 % 10000).padStart(4, "0");
+  const aadhaarNumber = `${part1} ${part2} ${part3}`;
 
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const cleanName = fullName.replace(/[^A-Za-z]/g, "").toUpperCase();
@@ -2203,9 +2202,9 @@ export async function submitUserKyc(
   const cleanDigits = payload.aadhaarNumber.replace(/\D/g, "");
   const cleanPan = payload.panNumber.trim().toUpperCase();
 
-  if (!/^\d{16}$/.test(cleanDigits)) {
+  if (!/^\d{12}$/.test(cleanDigits)) {
     throw {
-      message: "Enter a valid 16-digit Aadhaar number.",
+      message: "Enter a valid 12-digit Aadhaar number.",
       statusCode: 400,
     };
   }
@@ -2511,12 +2510,38 @@ export async function fetchContactVerification(): Promise<ContactVerificationSta
   return getStoredContactVerification();
 }
 
+function throwEmailOtpBackendError(error: unknown, action: "send" | "verify"): never {
+  if (axios.isAxiosError(error) && !error.response) {
+    throw {
+      message: `Backend server is unavailable. Email OTP can only be ${action === "send" ? "sent" : "verified"} from the backend.`,
+      statusCode: 503,
+    };
+  }
+  throw handleApiError(error);
+}
+
 export async function sendContactOtp(
   channel: ContactVerificationChannel
 ): Promise<SendOtpResult> {
   const { maskedMobile, email } = getActiveAuthIdentity();
   const maskedTarget =
     channel === "MOBILE" ? maskedMobile : email || "registered email";
+
+  if (channel === "EMAIL") {
+    try {
+      const response = await axiosInstance.post<SendOtpResult>(
+        "/wallet/verification/send-otp",
+        { channel }
+      );
+      return {
+        ...response.data,
+        channel: response.data?.channel || "EMAIL",
+        maskedTarget: response.data?.maskedTarget || maskedTarget,
+      };
+    } catch (error) {
+      throwEmailOtpBackendError(error, "send");
+    }
+  }
 
   if (!USE_MOCK_DATA) {
     try {
@@ -2573,6 +2598,18 @@ export async function verifyContactOtp(
       message: "Enter the 6-digit OTP code.",
       statusCode: 400,
     };
+  }
+
+  if (channel === "EMAIL") {
+    try {
+      const response = await axiosInstance.post<ContactVerificationState>(
+        "/wallet/verification/verify-otp",
+        { channel, otp: cleanOtp }
+      );
+      return response.data;
+    } catch (error) {
+      throwEmailOtpBackendError(error, "verify");
+    }
   }
 
   if (!USE_MOCK_DATA) {

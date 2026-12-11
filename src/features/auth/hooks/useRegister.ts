@@ -92,7 +92,7 @@ export function useRegister(): UseRegisterReturn {
     }
 
     if (!MOBILE_REGEX.test(cleanMobile)) {
-      setErrorMsg("Mobile must be a 10-digit number starting with 6-9.");
+      setErrorMsg("Mobile must be 10 digits and start with 6, 7, 8 or 9.");
       return;
     }
 

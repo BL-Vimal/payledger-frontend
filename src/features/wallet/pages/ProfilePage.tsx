@@ -119,17 +119,18 @@ function VerificationStatusCard({
         </span>
       ) : (
         <button
+          id={`get-otp-${channel.toLowerCase()}`}
           type="button"
           disabled={isSending}
           onClick={() => onVerifyClick(channel)}
-          className="shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+          className="shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           style={{
             borderColor: "var(--primary)",
             backgroundColor: "var(--primary-soft)",
             color: "var(--primary)",
           }}
         >
-          Get OTP
+          {isSending ? "Sending…" : "Get OTP"}
         </button>
       )}
     </div>
@@ -475,7 +476,7 @@ function ProfilePage() {
     activeOtpChannel,
     otpInput,
     otpHint,
-    isSendingOtp,
+    sendingOtpByChannel,
     isVerifyingOtp,
     otpErrorMsg,
     otpSuccessMsg,
@@ -662,8 +663,8 @@ function ProfilePage() {
               isVerified={mobileVerified}
               verifiedAt={verification?.mobileVerifiedAt}
               channel="MOBILE"
-              isSending={isSendingOtp}
-              onVerifyClick={handleSendOtp}
+              isSending={sendingOtpByChannel.MOBILE}
+              onVerifyClick={(ch) => void handleSendOtp(ch)}
             />
             <VerificationStatusCard
               title={emailVerified ? "Email verified" : "Email not verified"}
@@ -671,8 +672,8 @@ function ProfilePage() {
               isVerified={emailVerified}
               verifiedAt={verification?.emailVerifiedAt}
               channel="EMAIL"
-              isSending={isSendingOtp}
-              onVerifyClick={handleSendOtp}
+              isSending={sendingOtpByChannel.EMAIL}
+              onVerifyClick={(ch) => void handleSendOtp(ch)}
             />
           </div>
         </section>
@@ -795,7 +796,7 @@ function ProfilePage() {
               value={
                 kyc.submittedAt
                   ? maskAadhaarNumber(kyc.aadhaarNumber || kyc.maskedAadhaar)
-                  : "XXXX XXXX XXXX XXXX"
+                  : "XXXX XXXX XXXX"
               }
               mono
             />
@@ -827,47 +828,6 @@ function ProfilePage() {
               className="mt-3 space-y-2.5 border-t pt-3"
               style={{ borderColor: "var(--line)" }}
             >
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <label className="flex flex-col gap-1 text-xs font-semibold">
-                  <span>Aadhaar (16 digits)</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={aadhaarInput}
-                    onChange={(e) => handleAadhaarChange(e.target.value)}
-                    placeholder="1234 5678 9012 3456"
-                    maxLength={19}
-                    required
-                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium"
-                    style={{
-                      fontFamily: "var(--f-mono)",
-                      borderColor: "var(--line-2)",
-                      backgroundColor: "var(--surface-2)",
-                      color: "var(--ink)",
-                    }}
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1 text-xs font-semibold">
-                  <span>PAN (5 letters, 4 digits, 1 letter)</span>
-                  <input
-                    type="text"
-                    value={panInput}
-                    onChange={(e) => handlePanChange(e.target.value)}
-                    placeholder="ABCDE1234F"
-                    maxLength={10}
-                    required
-                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium uppercase"
-                    style={{
-                      fontFamily: "var(--f-mono)",
-                      borderColor: "var(--line-2)",
-                      backgroundColor: "var(--surface-2)",
-                      color: "var(--ink)",
-                    }}
-                  />
-                </label>
-              </div>
-
               {!isContactVerified && (
                 <div
                   className="rounded-md border px-3 py-2 text-xs font-medium"
@@ -880,12 +840,73 @@ function ProfilePage() {
                   }}
                 >
                   {!mobileVerified && !emailVerified
-                    ? "Verify both your phone number and email address first (in the Account section) to submit KYC."
+                    ? "Verify both your phone number and email address first (in the Account section) to enter Aadhaar & PAN and submit KYC."
                     : !mobileVerified
-                      ? "Verify your phone number first (in the Account section) to submit KYC."
-                      : "Verify your email address first (in the Account section) to submit KYC."}
+                      ? "Verify your phone number first (in the Account section) to enter Aadhaar & PAN and submit KYC."
+                      : "Verify your email address first (in the Account section) to enter Aadhaar & PAN and submit KYC."}
                 </div>
               )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  <span>Aadhaar (12 digits)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    disabled={!isContactVerified}
+                    value={aadhaarInput}
+                    onChange={(e) => handleAadhaarChange(e.target.value)}
+                    placeholder="1234 5678 9012"
+                    minLength={14}
+                    maxLength={14}
+                    pattern="[0-9]{4} [0-9]{4} [0-9]{4}"
+                    title="Enter a valid 12-digit Aadhaar number"
+                    required
+                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-55"
+                    style={{
+                      fontFamily: "var(--f-mono)",
+                      borderColor:
+                        aadhaarInput.length > 0 &&
+                        aadhaarInput.replace(/\D/g, "").length !== 12
+                          ? "var(--bad)"
+                          : "var(--line-2)",
+                      backgroundColor: "var(--surface-2)",
+                      color: "var(--ink)",
+                    }}
+                  />
+                  {aadhaarInput.length > 0 &&
+                    aadhaarInput.replace(/\D/g, "").length !== 12 && (
+                      <span
+                        role="alert"
+                        className="text-[11px] font-normal"
+                        style={{ color: "var(--bad)" }}
+                      >
+                        Aadhaar must be 12 digits (
+                        {aadhaarInput.replace(/\D/g, "").length}/12)
+                      </span>
+                    )}
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs font-semibold">
+                  <span>PAN (5 letters, 4 digits, 1 letter)</span>
+                  <input
+                    type="text"
+                    disabled={!isContactVerified}
+                    value={panInput}
+                    onChange={(e) => handlePanChange(e.target.value)}
+                    placeholder="ABCDE1234F"
+                    maxLength={10}
+                    required
+                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium uppercase disabled:cursor-not-allowed disabled:opacity-55"
+                    style={{
+                      fontFamily: "var(--f-mono)",
+                      borderColor: "var(--line-2)",
+                      backgroundColor: "var(--surface-2)",
+                      color: "var(--ink)",
+                    }}
+                  />
+                </label>
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1111,18 +1132,23 @@ function ProfilePage() {
         <OtpVerificationModal
           channel={activeOtpChannel}
           targetLabel={
-            otpHint?.maskedTarget ??
-            (activeOtpChannel === "MOBILE"
-              ? wallet.maskedMobile
-              : user?.email || "registered email")
+            otpHint?.channel === activeOtpChannel && otpHint.maskedTarget
+              ? otpHint.maskedTarget
+              : activeOtpChannel === "MOBILE"
+                ? wallet.maskedMobile
+                : user?.email || "registered email"
           }
           otpInput={otpInput}
-          testOtpCode={otpHint?.testOtpCode}
-          isSendingOtp={isSendingOtp}
+          testOtpCode={
+            otpHint?.channel === activeOtpChannel
+              ? otpHint.testOtpCode
+              : undefined
+          }
+          isSendingOtp={sendingOtpByChannel[activeOtpChannel]}
           isVerifyingOtp={isVerifyingOtp}
           otpErrorMsg={otpErrorMsg}
           onOtpChange={handleOtpInputChange}
-          onResend={() => handleSendOtp(activeOtpChannel)}
+          onResend={() => void handleSendOtp(activeOtpChannel)}
           onVerify={handleVerifyOtp}
           onClose={handleCancelOtp}
         />
