@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
@@ -47,6 +47,7 @@ export interface UseProfileKycReturn {
   otpInput: string;
   otpHint: SendOtpResult | null;
   isSendingOtp: boolean;
+  sendingOtpByChannel: Record<ContactVerificationChannel, boolean>;
   isVerifyingOtp: boolean;
   otpErrorMsg: string | null;
   otpSuccessMsg: string | null;
@@ -59,7 +60,7 @@ export interface UseProfileKycReturn {
   handlePanChange: (value: string) => void;
   handleGenerateTestIds: () => void;
   handleSubmitKyc: (e: FormEvent) => void;
-  handleSendOtp: (channel: ContactVerificationChannel) => void;
+  handleSendOtp: (channel: ContactVerificationChannel) => Promise<void>;
   handleOtpInputChange: (value: string) => void;
   handleVerifyOtp: (e: FormEvent) => void;
   handleCancelOtp: () => void;
@@ -111,6 +112,15 @@ export function useProfileKyc(): UseProfileKycReturn {
   const [otpHint, setOtpHint] = useState<SendOtpResult | null>(null);
   const [otpErrorMsg, setOtpErrorMsg] = useState<string | null>(null);
   const [otpSuccessMsg, setOtpSuccessMsg] = useState<string | null>(null);
+  const [sendingOtpByChannel, setSendingOtpByChannel] = useState<
+    Record<ContactVerificationChannel, boolean>
+  >({
+    MOBILE: false,
+    EMAIL: false,
+  });
+  const latestRequestedChannelRef = useRef<ContactVerificationChannel | null>(
+    null
+  );
   const [deviceSnapshot, setDeviceSnapshot] = useState<{
     currentDeviceId: string;
     devices: UserDeviceSession[];
@@ -138,24 +148,6 @@ export function useProfileKyc(): UseProfileKycReturn {
     onError: (err) => {
       setSuccessMsg(null);
       setErrorMsg(err.message || "Could not submit KYC details.");
-    },
-  });
-
-  const sendOtpMutation = useMutation<
-    SendOtpResult,
-    ApiError,
-    ContactVerificationChannel
-  >({
-    mutationFn: sendContactOtp,
-    onSuccess: (result) => {
-      setActiveOtpChannel(result.channel);
-      setOtpInput("");
-      setOtpHint(result);
-      setOtpErrorMsg(null);
-      setOtpSuccessMsg(null);
-    },
-    onError: (err) => {
-      setOtpErrorMsg(err.message || "Could not send OTP.");
     },
   });
 
@@ -202,13 +194,19 @@ export function useProfileKyc(): UseProfileKycReturn {
     setIsEditing(false);
   };
 
+  const isContactVerified =
+    Boolean(verification?.mobileVerified) &&
+    Boolean(verification?.emailVerified);
+
   const handleAadhaarChange = (value: string) => {
+    if (!isContactVerified) return;
     setAadhaarInput(formatAadhaarInput(value));
     setErrorMsg(null);
     setSuccessMsg(null);
   };
 
   const handlePanChange = (value: string) => {
+    if (!isContactVerified) return;
     setPanInput(formatPanInput(value));
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -252,8 +250,8 @@ export function useProfileKyc(): UseProfileKycReturn {
     }
 
     const cleanAadhaar = aadhaarInput.replace(/\D/g, "");
-    if (!/^\d{16}$/.test(cleanAadhaar)) {
-      setErrorMsg("Enter a valid 16-digit Aadhaar number.");
+    if (!/^\d{12}$/.test(cleanAadhaar)) {
+      setErrorMsg("Enter a valid 12-digit Aadhaar number.");
       return;
     }
 
@@ -271,10 +269,37 @@ export function useProfileKyc(): UseProfileKycReturn {
     });
   };
 
-  const handleSendOtp = (channel: ContactVerificationChannel) => {
+  const handleSendOtp = async (channel: ContactVerificationChannel) => {
+    if (sendingOtpByChannel[channel]) return;
+
+    latestRequestedChannelRef.current = channel;
     setOtpErrorMsg(null);
     setOtpSuccessMsg(null);
-    sendOtpMutation.mutate(channel);
+    setSendingOtpByChannel((prev) => ({ ...prev, [channel]: true }));
+
+    try {
+      const result = await sendContactOtp(channel);
+      const resolvedChannel = result?.channel || channel;
+      if (latestRequestedChannelRef.current === channel) {
+        setActiveOtpChannel(resolvedChannel);
+        setOtpInput("");
+        setOtpHint({ ...result, channel: resolvedChannel });
+      }
+    } catch (err) {
+      const message =
+        typeof err === "object" &&
+        err !== null &&
+        "message" in err &&
+        typeof (err as { message?: unknown }).message === "string" &&
+        (err as { message: string }).message
+          ? (err as { message: string }).message
+          : "Could not send OTP.";
+      if (latestRequestedChannelRef.current === channel) {
+        setOtpErrorMsg(message);
+      }
+    } finally {
+      setSendingOtpByChannel((prev) => ({ ...prev, [channel]: false }));
+    }
   };
 
   const handleOtpInputChange = (value: string) => {
@@ -293,6 +318,7 @@ export function useProfileKyc(): UseProfileKycReturn {
   };
 
   const handleCancelOtp = () => {
+    latestRequestedChannelRef.current = null;
     setActiveOtpChannel(null);
     setOtpInput("");
     setOtpHint(null);
@@ -349,7 +375,10 @@ export function useProfileKyc(): UseProfileKycReturn {
     activeOtpChannel,
     otpInput,
     otpHint,
-    isSendingOtp: sendOtpMutation.isPending,
+    isSendingOtp: activeOtpChannel
+      ? sendingOtpByChannel[activeOtpChannel]
+      : sendingOtpByChannel.MOBILE || sendingOtpByChannel.EMAIL,
+    sendingOtpByChannel,
     isVerifyingOtp: verifyOtpMutation.isPending,
     otpErrorMsg,
     otpSuccessMsg,

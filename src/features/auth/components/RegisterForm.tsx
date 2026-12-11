@@ -46,13 +46,13 @@ const ROLE_OPTIONS: {
 /* ---------- Validation rules ---------- */
 const NAME_REGEX = /^[A-Z][a-zA-Z ]*$/; // must start with a capital letter
 const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@gmail\.com$/i; // must end with @gmail.com
-const MOBILE_REGEX = /^[789]\d{9}$/; // 10 digits, starts with 7, 8 or 9
+const MOBILE_REGEX = /^[6-9]\d{9}$/; // 10 digits, starts with 6, 7, 8 or 9
 const PASSWORD_REGEX =
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$/;
 
 const NAME_MSG = "Must start with a capital letter (letters only)";
 const EMAIL_MSG = "Email must end with @gmail.com (e.g. email@gmail.com)";
-const MOBILE_MSG = "Must be 10 digits and start with 7, 8 or 9";
+const MOBILE_MSG = "Must be 10 digits and start with 6, 7, 8 or 9";
 const PASSWORD_MSG =
   "Min 8 characters with uppercase, lowercase, number and special character";
 const CONFIRM_MSG = "Passwords do not match";
@@ -284,7 +284,7 @@ export function RegisterForm({
             onChange={(e) =>
               onMobileChange(e.target.value.replace(/\D/g, "").slice(0, 10))
             }
-            placeholder="10 digits starting with 7, 8 or 9"
+            placeholder="10 digits starting with 6, 7, 8 or 9"
             inputMode="numeric"
             maxLength={10}
             required
