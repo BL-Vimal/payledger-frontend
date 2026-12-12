@@ -9,20 +9,24 @@ import {
 } from "../utils/statementExport";
 import {
   formatInr,
+  type ChangeWalletPinPayload,
   type ContactVerificationChannel,
   type ContactVerificationState,
   type CustomerKycDecisionStatus,
   type CustomerKycQueueItem,
+  type ForgotWalletPinPayload,
   type JournalEntrySummary,
   type JournalPostingLine,
   type MerchantPayee,
   type P2pRecipient,
   type PayMerchantPayload,
   type PayMerchantResult,
+  type PinOtpSendResult,
   type SagaStep,
   type SendMoneyPayload,
   type SendMoneyResult,
   type SendOtpResult,
+  type SetWalletPinPayload,
   type StatementEntriesResponse,
   type StatementEntry,
   type StatementExportFormat,
@@ -35,7 +39,11 @@ import {
   type TransactionStatus,
   type TransactionType,
   type UserKycRecord,
+  type VerifyPinOtpPayload,
+  type VerifyPinOtpResult,
   type WalletDataResult,
+  type WalletPinOtpPurpose,
+  type WalletPinStatus,
   type WalletSummary,
   type WalletTransaction,
   type WalletTransactionsFilter,
@@ -597,6 +605,7 @@ const STORAGE_KYC_QUEUE_KEY = "payledger-kyc-queue";
 const STORAGE_STATEMENT_EXPORTS_KEY = "payledger-statement-exports";
 const STORAGE_CONTACT_VERIFY_KEY = "payledger-mock-contact-verify";
 const STORAGE_OTP_CHALLENGE_KEY = "payledger-mock-otp-challenges";
+const STORAGE_WALLET_PIN_KEY = "payledger-wallet-pin";
 
 function getScopedKeyForUser(
   prefix: string,
@@ -633,6 +642,71 @@ function getScopedContactVerifyKey(): string {
 function getScopedOtpChallengeKey(): string {
   const { userId, isDemoRohan } = getActiveAuthIdentity();
   return getScopedKeyForUser(STORAGE_OTP_CHALLENGE_KEY, userId, isDemoRohan);
+}
+
+function getScopedWalletPinKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_WALLET_PIN_KEY, userId, isDemoRohan);
+}
+
+export function getStoredWalletPin(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  const saved = localStorage.getItem(getScopedWalletPinKey());
+  if (!saved || !/^\d{4,6}$/.test(saved)) {
+    return null;
+  }
+  return saved;
+}
+
+export function hasWalletPinSet(): boolean {
+  return getStoredWalletPin() !== null;
+}
+
+export function saveWalletPin(newPin: string): void {
+  const cleanNew = newPin.replace(/\D/g, "");
+  if (!/^\d{4}$/.test(cleanNew)) {
+    throw {
+      message: "Enter a valid 4-digit PIN.",
+      statusCode: 400,
+    };
+  }
+
+  if (getStoredWalletPin() !== null) {
+    throw {
+      message: "App PIN is already set.",
+      statusCode: 400,
+    };
+  }
+
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedWalletPinKey(), cleanNew);
+  }
+}
+
+function assertCustomPinIfSet(enteredPin: string): string | null {
+  const storedPin = getStoredWalletPin();
+  if (storedPin !== null && enteredPin.trim() !== storedPin) {
+    throw {
+      message: "Incorrect App PIN. Please enter your 4-digit wallet PIN.",
+      statusCode: 400,
+    };
+  }
+  return storedPin;
+}
+
+function assertOfflineFallbackPin(
+  enteredPin: string,
+  storedPin: string | null
+): void {
+  if (storedPin === null && enteredPin.trim() !== "1234") {
+    throw {
+      message:
+        "Incorrect App PIN. Set your PIN from the top bar or use 1234 in test mode.",
+      statusCode: 400,
+    };
+  }
 }
 
 function getScopedWalletKey(): string {
@@ -1336,6 +1410,8 @@ function creditRecipientStoredWallet(
 export async function sendMoneyP2P(
   payload: SendMoneyPayload
 ): Promise<SendMoneyResult> {
+  const storedPin = assertCustomPinIfSet(payload.pin);
+
   if (!USE_MOCK_DATA) {
     try {
       const response = await axiosInstance.post<SendMoneyResult>(
@@ -1364,12 +1440,7 @@ export async function sendMoneyP2P(
     }
   }
 
-  if (payload.pin.trim() !== "1234") {
-    throw {
-      message: "Incorrect App PIN. Use 1234 in test mode.",
-      statusCode: 400,
-    };
-  }
+  assertOfflineFallbackPin(payload.pin, storedPin);
 
   if (
     !USE_MOCK_DATA &&
@@ -1757,6 +1828,8 @@ function buildFailedMerchantResult(
 export async function payMerchant(
   payload: PayMerchantPayload
 ): Promise<PayMerchantResult> {
+  const storedPin = assertCustomPinIfSet(payload.pin);
+
   if (!USE_MOCK_DATA) {
     try {
       const response = await axiosInstance.post<PayMerchantResult>(
@@ -1784,12 +1857,7 @@ export async function payMerchant(
     }
   }
 
-  if (payload.pin.trim() !== "1234") {
-    throw {
-      message: "Incorrect App PIN. Use 1234 in test mode.",
-      statusCode: 400,
-    };
-  }
+  assertOfflineFallbackPin(payload.pin, storedPin);
 
   if (
     !USE_MOCK_DATA &&
@@ -2677,6 +2745,284 @@ export async function verifyContactOtp(
   localStorage.setItem(getScopedContactVerifyKey(), JSON.stringify(nextState));
 
   return nextState;
+}
+
+function normalizeWalletPinStatus(
+  raw: unknown,
+  fallbackPinSet = false
+): WalletPinStatus {
+  const data =
+    typeof raw === "object" && raw !== null
+      ? (raw as Record<string, unknown>)
+      : {};
+  const rawPinSet =
+    data.pinSet ?? data.isPinSet ?? data.hasPin ?? data.configured;
+
+  return {
+    pinSet: typeof rawPinSet === "boolean" ? rawPinSet : fallbackPinSet,
+    updatedAt:
+      typeof data.updatedAt === "string"
+        ? data.updatedAt
+        : typeof data.pinUpdatedAt === "string"
+          ? data.pinUpdatedAt
+          : null,
+    maskedEmail:
+      typeof data.maskedEmail === "string" ? data.maskedEmail : null,
+    message: typeof data.message === "string" ? data.message : null,
+  };
+}
+
+function normalizePinOtpSendResult(
+  raw: unknown,
+  purpose: WalletPinOtpPurpose
+): PinOtpSendResult {
+  const data =
+    typeof raw === "object" && raw !== null
+      ? (raw as Record<string, unknown>)
+      : {};
+  const { email } = getActiveAuthIdentity();
+  return {
+    purpose,
+    maskedTarget:
+      typeof data.maskedTarget === "string"
+        ? data.maskedTarget
+        : typeof data.email === "string"
+          ? data.email
+          : email || "registered email",
+    expiresInSeconds:
+      typeof data.expiresInSeconds === "number" ? data.expiresInSeconds : 300,
+    message: typeof data.message === "string" ? data.message : undefined,
+  };
+}
+
+function normalizeVerifyPinOtpResult(raw: unknown): VerifyPinOtpResult {
+  const data =
+    typeof raw === "object" && raw !== null
+      ? (raw as Record<string, unknown>)
+      : {};
+  return {
+    verified: typeof data.verified === "boolean" ? data.verified : true,
+    message: typeof data.message === "string" ? data.message : undefined,
+    verificationToken:
+      typeof data.verificationToken === "string"
+        ? data.verificationToken
+        : typeof data.token === "string"
+          ? data.token
+          : undefined,
+  };
+}
+
+function throwPinBackendError(error: unknown, actionLabel: string): never {
+  if (axios.isAxiosError(error) && !error.response) {
+    throw {
+      message: `Backend server is unavailable. Unable to ${actionLabel}.`,
+      statusCode: 503,
+    };
+  }
+  throw handleApiError(error);
+}
+
+function validatePinFormat(pin: string, label = "App PIN"): string {
+  const clean = pin.replace(/\D/g, "");
+  if (!/^\d{4}$/.test(clean)) {
+    throw {
+      message: `Enter a valid 4-digit ${label}.`,
+      statusCode: 400,
+    };
+  }
+  return clean;
+}
+
+/**
+ * {@code GET /api/v1/wallet/pin} — Get wallet App PIN status.
+ */
+export async function fetchWalletPinStatus(): Promise<WalletPinStatus> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<unknown>("/wallet/pin");
+      return normalizeWalletPinStatus(response.data, hasWalletPinSet());
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return {
+    pinSet: hasWalletPinSet(),
+    updatedAt: null,
+    maskedEmail: getActiveAuthIdentity().email || null,
+  };
+}
+
+/**
+ * {@code POST /api/v1/wallet/pin} — Set initial wallet App PIN.
+ */
+export async function setWalletPin(
+  payload: SetWalletPinPayload
+): Promise<WalletPinStatus> {
+  const cleanPin = validatePinFormat(payload.pin);
+  if (payload.confirmPin !== undefined) {
+    const cleanConfirm = payload.confirmPin.replace(/\D/g, "");
+    if (cleanPin !== cleanConfirm) {
+      throw {
+        message: "PIN and Confirm PIN do not match.",
+        statusCode: 400,
+      };
+    }
+  }
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<unknown>("/wallet/pin", {
+        pin: cleanPin,
+        ...(payload.confirmPin !== undefined ? { confirmPin: cleanPin } : {}),
+      });
+      if (typeof window !== "undefined") {
+        localStorage.setItem(getScopedWalletPinKey(), cleanPin);
+      }
+      return normalizeWalletPinStatus(response.data, true);
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  saveWalletPin(cleanPin);
+  return {
+    pinSet: true,
+    updatedAt: new Date().toISOString(),
+    maskedEmail: getActiveAuthIdentity().email || null,
+  };
+}
+
+/**
+ * {@code POST /api/v1/wallet/pin/change/send-otp} — Send email OTP for Change PIN.
+ */
+export async function sendChangePinOtp(): Promise<PinOtpSendResult> {
+  try {
+    const response = await axiosInstance.post<unknown>(
+      "/wallet/pin/change/send-otp"
+    );
+    return normalizePinOtpSendResult(response.data, "CHANGE_PIN");
+  } catch (error) {
+    throwPinBackendError(error, "send Change PIN email OTP");
+  }
+}
+
+/**
+ * {@code POST /api/v1/wallet/pin/forgot/send-otp} — Send email OTP for Forgot PIN.
+ */
+export async function sendForgotPinOtp(): Promise<PinOtpSendResult> {
+  try {
+    const response = await axiosInstance.post<unknown>(
+      "/wallet/pin/forgot/send-otp"
+    );
+    return normalizePinOtpSendResult(response.data, "FORGOT_PIN");
+  } catch (error) {
+    throwPinBackendError(error, "send Forgot PIN email OTP");
+  }
+}
+
+/**
+ * {@code POST /api/v1/wallet/pin/verify-otp} — Verify PIN email OTP.
+ */
+export async function verifyPinEmailOtp(
+  payload: VerifyPinOtpPayload
+): Promise<VerifyPinOtpResult> {
+  const cleanOtp = payload.otp.replace(/\D/g, "");
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    throw {
+      message: "Enter the 6-digit email OTP code.",
+      statusCode: 400,
+    };
+  }
+
+  try {
+    const response = await axiosInstance.post<unknown>(
+      "/wallet/pin/verify-otp",
+      {
+        otp: cleanOtp,
+        ...(payload.purpose ? { purpose: payload.purpose } : {}),
+      }
+    );
+    return normalizeVerifyPinOtpResult(response.data);
+  } catch (error) {
+    throwPinBackendError(error, "verify PIN email OTP");
+  }
+}
+
+/**
+ * {@code POST /api/v1/wallet/pin/change} — Change wallet App PIN (email validation required).
+ */
+export async function changeWalletPin(
+  payload: ChangeWalletPinPayload
+): Promise<WalletPinStatus> {
+  const cleanCurrent = validatePinFormat(payload.currentPin, "current PIN");
+  const cleanNew = validatePinFormat(payload.newPin, "new PIN");
+  if (payload.confirmPin !== undefined) {
+    const cleanConfirm = payload.confirmPin.replace(/\D/g, "");
+    if (cleanNew !== cleanConfirm) {
+      throw {
+        message: "New PIN and Confirm PIN do not match.",
+        statusCode: 400,
+      };
+    }
+  }
+
+  try {
+    const response = await axiosInstance.post<unknown>("/wallet/pin/change", {
+      currentPin: cleanCurrent,
+      newPin: cleanNew,
+      ...(payload.confirmPin !== undefined ? { confirmPin: cleanNew } : {}),
+      ...(payload.otp ? { otp: payload.otp.replace(/\D/g, "") } : {}),
+      ...(payload.verificationToken
+        ? { verificationToken: payload.verificationToken }
+        : {}),
+    });
+    if (typeof window !== "undefined") {
+      localStorage.setItem(getScopedWalletPinKey(), cleanNew);
+    }
+    return normalizeWalletPinStatus(response.data, true);
+  } catch (error) {
+    throwPinBackendError(error, "change App PIN");
+  }
+}
+
+/**
+ * {@code POST /api/v1/wallet/pin/forgot} — Reset forgotten wallet App PIN (email validation required).
+ */
+export async function forgotWalletPin(
+  payload: ForgotWalletPinPayload
+): Promise<WalletPinStatus> {
+  const cleanNew = validatePinFormat(payload.newPin, "new PIN");
+  if (payload.confirmPin !== undefined) {
+    const cleanConfirm = payload.confirmPin.replace(/\D/g, "");
+    if (cleanNew !== cleanConfirm) {
+      throw {
+        message: "New PIN and Confirm PIN do not match.",
+        statusCode: 400,
+      };
+    }
+  }
+
+  try {
+    const response = await axiosInstance.post<unknown>("/wallet/pin/forgot", {
+      newPin: cleanNew,
+      ...(payload.confirmPin !== undefined ? { confirmPin: cleanNew } : {}),
+      ...(payload.otp ? { otp: payload.otp.replace(/\D/g, "") } : {}),
+      ...(payload.verificationToken
+        ? { verificationToken: payload.verificationToken }
+        : {}),
+    });
+    if (typeof window !== "undefined") {
+      localStorage.setItem(getScopedWalletPinKey(), cleanNew);
+    }
+    return normalizeWalletPinStatus(response.data, true);
+  } catch (error) {
+    throwPinBackendError(error, "reset forgotten App PIN");
+  }
 }
 
 function loadLocalStatementExports(userId: string): StatementExportRecord[] {
