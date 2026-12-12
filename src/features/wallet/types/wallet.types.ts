@@ -266,6 +266,53 @@ export interface SendOtpResult {
   testOtpCode?: string;
 }
 
+export type WalletPinOtpPurpose = "CHANGE_PIN" | "FORGOT_PIN";
+
+export interface WalletPinStatus {
+  pinSet: boolean;
+  updatedAt?: string | null;
+  maskedEmail?: string | null;
+  message?: string | null;
+}
+
+export interface SetWalletPinPayload {
+  pin: string;
+  confirmPin?: string;
+}
+
+export interface PinOtpSendResult {
+  purpose?: WalletPinOtpPurpose;
+  maskedTarget?: string;
+  expiresInSeconds?: number;
+  message?: string;
+}
+
+export interface VerifyPinOtpPayload {
+  otp: string;
+  purpose?: WalletPinOtpPurpose;
+}
+
+export interface VerifyPinOtpResult {
+  verified: boolean;
+  message?: string;
+  verificationToken?: string;
+}
+
+export interface ChangeWalletPinPayload {
+  currentPin: string;
+  newPin: string;
+  confirmPin?: string;
+  otp?: string;
+  verificationToken?: string;
+}
+
+export interface ForgotWalletPinPayload {
+  newPin: string;
+  confirmPin?: string;
+  otp?: string;
+  verificationToken?: string;
+}
+
 export const FAILURE_REASON_LABELS: Record<string, string> = {
   INSUFFICIENT_FUNDS: "Insufficient balance",
   LIMIT_EXCEEDED: "Daily limit exceeded",

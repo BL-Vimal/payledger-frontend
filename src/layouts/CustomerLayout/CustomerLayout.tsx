@@ -1,8 +1,17 @@
 import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useTheme } from "../../app/providers/ThemeContext";
 import { ROUTES } from "../../app/router/routes";
 import { useAuth } from "../../features/auth/hooks/useAuth";
+import {
+  fetchWalletPinStatus,
+  hasWalletPinSet,
+} from "../../features/wallet/api/wallet.api";
+import { PinRecoveryModal } from "../../features/wallet/components/PinRecoveryModal";
+import { SetPinModal } from "../../features/wallet/components/SetPinModal";
+import type { WalletPinStatus } from "../../features/wallet/types/wallet.types";
+import type { ApiError } from "../../shared/types/api";
 
 interface NavItem {
   to: string;
@@ -157,9 +166,25 @@ const NAV_ITEMS: NavItem[] = [
 
 function CustomerLayout() {
   const [navOpen, setNavOpen] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [changePinModalOpen, setChangePinModalOpen] = useState(false);
+  const [savedPinUserId, setSavedPinUserId] = useState<string | null>(null);
+  const queryClient = useQueryClient();
   const { theme, setTheme } = useTheme();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+
+  const pinStatusQuery = useQuery<WalletPinStatus, ApiError>({
+    queryKey: ["wallet", "pin", user?.id ?? "guest"] as const,
+    queryFn: fetchWalletPinStatus,
+    enabled: Boolean(user?.id),
+    staleTime: 30_000,
+    retry: 1,
+  });
+
+  const isPinSet =
+    pinStatusQuery.data?.pinSet ??
+    ((Boolean(user?.id) && savedPinUserId === user?.id) || hasWalletPinSet());
 
   const handleLogout = () => {
     logout();
@@ -249,6 +274,43 @@ function CustomerLayout() {
             <span className="font-semibold">{user?.name ?? "Customer"}</span>
             <span style={{ color: "var(--ink-3)" }}>· Customer</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              isPinSet ? setChangePinModalOpen(true) : setPinModalOpen(true)
+            }
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-semibold cursor-pointer transition hover:opacity-90"
+            style={
+              isPinSet
+                ? {
+                    borderColor: "var(--line-2)",
+                    backgroundColor: "var(--surface)",
+                    color: "var(--ink)",
+                  }
+                : {
+                    borderColor: "var(--primary)",
+                    backgroundColor: "var(--primary-soft)",
+                    color: "var(--primary)",
+                  }
+            }
+          >
+            <svg
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+            <span>{isPinSet ? "Change PIN" : "Set PIN"}</span>
+          </button>
 
           <button
             type="button"
@@ -372,6 +434,26 @@ function CustomerLayout() {
           <Outlet />
         </main>
       </div>
+
+      {pinModalOpen && (
+        <SetPinModal
+          onClose={() => setPinModalOpen(false)}
+          onSaved={() => {
+            setSavedPinUserId(user?.id ?? "__active__");
+            void queryClient.invalidateQueries({ queryKey: ["wallet", "pin"] });
+          }}
+        />
+      )}
+
+      {changePinModalOpen && (
+        <PinRecoveryModal
+          userEmail={user?.email}
+          onClose={() => setChangePinModalOpen(false)}
+          onCompleted={() => {
+            void queryClient.invalidateQueries({ queryKey: ["wallet", "pin"] });
+          }}
+        />
+      )}
     </div>
   );
 }
