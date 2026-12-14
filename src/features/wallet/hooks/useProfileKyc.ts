@@ -17,6 +17,7 @@ import {
   generateUserKycIds,
   sendContactOtp,
   submitUserKyc,
+  validateAadhaarInput,
   verifyContactOtp,
 } from "../api/wallet.api";
 import { useWallet, WALLET_QUERY_KEYS } from "./useWallet";
@@ -249,9 +250,9 @@ export function useProfileKyc(): UseProfileKycReturn {
       return;
     }
 
-    const cleanAadhaar = aadhaarInput.replace(/\D/g, "");
-    if (!/^\d{12}$/.test(cleanAadhaar)) {
-      setErrorMsg("Enter a valid 12-digit Aadhaar number.");
+    const aadhaarError = validateAadhaarInput(aadhaarInput);
+    if (aadhaarError) {
+      setErrorMsg(aadhaarError);
       return;
     }
 

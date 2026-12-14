@@ -1,7 +1,12 @@
 import { useState } from "react";
 import env from "../../../app/config/env";
 import { openRazorpayTestCheckout } from "../../../infrastructure/payments/razorpay";
-import { addMoneyToWallet } from "../api/wallet.api";
+import {
+  addMoneyToWallet,
+  createRazorpayOrder,
+  recordFailedRazorpayPayment,
+  verifyRazorpayPayment,
+} from "../api/wallet.api";
 import { useWallet } from "./useWallet";
 import { formatInrWhole } from "../types/wallet.types";
 import type { WalletSummary } from "../types/wallet.types";
@@ -81,7 +86,8 @@ export function useAddMoney(): UseAddMoneyReturn {
 
   const completePayment = (
     resolvedPaymentId?: string,
-    resolvedOrderId?: string
+    resolvedOrderId?: string,
+    resolvedSignature?: string
   ) => {
     const finalPayId = resolvedPaymentId || paymentId;
     const finalOrderId = resolvedOrderId || orderId;
@@ -94,9 +100,28 @@ export function useAddMoney(): UseAddMoneyReturn {
 
     setTimeout(() => {
       void (async () => {
-        await addMoneyToWallet(confirmedPaise, finalOrderId, finalPayId);
-        await refreshWallet();
-        setStep("success");
+        try {
+          if (resolvedOrderId && resolvedSignature && resolvedPaymentId) {
+            const verified = await verifyRazorpayPayment({
+              razorpayOrderId: resolvedOrderId,
+              razorpayPaymentId: resolvedPaymentId,
+              razorpaySignature: resolvedSignature,
+            });
+            if (!verified) {
+              await addMoneyToWallet(confirmedPaise, finalOrderId, finalPayId);
+            }
+          } else {
+            await addMoneyToWallet(confirmedPaise, finalOrderId, finalPayId);
+          }
+          await refreshWallet();
+          setStep("success");
+        } catch (err) {
+          const message =
+            (err as { message?: string })?.message ||
+            "Could not verify and capture Razorpay payment.";
+          setFailureReason(message);
+          setStep("failed");
+        }
       })();
     }, 1500);
   };
@@ -151,15 +176,45 @@ export function useAddMoney(): UseAddMoneyReturn {
 
     if (env.razorpayKeyId) {
       setIsOpeningGateway(true);
+      let backendOrderId: string | undefined;
+      let resolvedKeyId = env.razorpayKeyId;
+      let customerName = wallet?.ownerName;
+      let customerEmail: string | undefined;
+      let customerContact: string | undefined;
+
+      try {
+        const order = await createRazorpayOrder(confirmedPaise);
+        if (order) {
+          backendOrderId = order.orderId;
+          setOrderId(order.orderId);
+          if (order.keyId) {
+            resolvedKeyId = order.keyId;
+          }
+          customerName = order.customerName || customerName;
+          customerEmail = order.customerEmail || undefined;
+          customerContact = order.customerMobile || undefined;
+        }
+      } catch (err) {
+        setIsOpeningGateway(false);
+        const message =
+          (err as { message?: string })?.message ||
+          "Could not create Razorpay order on the backend.";
+        setCheckoutError(message);
+        return;
+      }
+
       const opened = await openRazorpayTestCheckout(
         {
-          key: env.razorpayKeyId,
+          key: resolvedKeyId,
           amount: confirmedPaise,
           currency: "INR",
           name: "PayLedger",
           description: "Wallet top-up (Test Mode)",
+          ...(backendOrderId ? { order_id: backendOrderId } : {}),
           prefill: {
-            name: wallet?.ownerName,
+            name: customerName,
+            ...(customerEmail ? { email: customerEmail } : {}),
+            ...(customerContact ? { contact: customerContact } : {}),
           },
           theme: {
             color: "#1565C0",
@@ -167,7 +222,8 @@ export function useAddMoney(): UseAddMoneyReturn {
           handler: (response) => {
             completePayment(
               response.razorpay_payment_id,
-              response.razorpay_order_id
+              response.razorpay_order_id || backendOrderId,
+              response.razorpay_signature
             );
           },
           modal: {
@@ -178,6 +234,9 @@ export function useAddMoney(): UseAddMoneyReturn {
         },
         (reason) => {
           setIsOpeningGateway(false);
+          if (backendOrderId) {
+            void recordFailedRazorpayPayment(backendOrderId, reason);
+          }
           setFailureReason(reason);
           setStep("failed");
         }

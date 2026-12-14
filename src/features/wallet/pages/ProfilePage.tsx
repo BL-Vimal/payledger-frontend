@@ -8,7 +8,10 @@ import {
 } from "react";
 import Loader from "../../../shared/components/Loader/Loader";
 import { formatDeviceLastUsed } from "../../../shared/utils/deviceSessions";
-import { maskAadhaarNumber } from "../api/wallet.api";
+import {
+  maskAadhaarNumber,
+  validateAadhaarInput,
+} from "../api/wallet.api";
 import { useProfileKyc } from "../hooks/useProfileKyc";
 import {
   formatWalletTimestamp,
@@ -578,6 +581,9 @@ function ProfilePage() {
   const emailVerified = Boolean(verification?.emailVerified);
   const isContactVerified = mobileVerified && emailVerified;
 
+  const aadhaarInlineError =
+    aadhaarInput.length > 0 ? validateAadhaarInput(aadhaarInput) : null;
+
   return (
     <div className="space-y-4">
       {/* Page Title & Signed-in Customer Name */}
@@ -856,35 +862,31 @@ function ProfilePage() {
                     disabled={!isContactVerified}
                     value={aadhaarInput}
                     onChange={(e) => handleAadhaarChange(e.target.value)}
-                    placeholder="1234 5678 9012"
+                    placeholder="2345 6789 0123"
                     minLength={14}
                     maxLength={14}
-                    pattern="[0-9]{4} [0-9]{4} [0-9]{4}"
-                    title="Enter a valid 12-digit Aadhaar number"
+                    pattern="[2-9][0-9]{3} [0-9]{4} [0-9]{4}"
+                    title="Enter a valid 12-digit Aadhaar number (cannot start with 0 or 1)"
                     required
                     className="rounded-md border px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-55"
                     style={{
                       fontFamily: "var(--f-mono)",
-                      borderColor:
-                        aadhaarInput.length > 0 &&
-                        aadhaarInput.replace(/\D/g, "").length !== 12
-                          ? "var(--bad)"
-                          : "var(--line-2)",
+                      borderColor: aadhaarInlineError
+                        ? "var(--bad)"
+                        : "var(--line-2)",
                       backgroundColor: "var(--surface-2)",
                       color: "var(--ink)",
                     }}
                   />
-                  {aadhaarInput.length > 0 &&
-                    aadhaarInput.replace(/\D/g, "").length !== 12 && (
-                      <span
-                        role="alert"
-                        className="text-[11px] font-normal"
-                        style={{ color: "var(--bad)" }}
-                      >
-                        Aadhaar must be 12 digits (
-                        {aadhaarInput.replace(/\D/g, "").length}/12)
-                      </span>
-                    )}
+                  {aadhaarInlineError && (
+                    <span
+                      role="alert"
+                      className="text-[11px] font-normal"
+                      style={{ color: "var(--bad)" }}
+                    >
+                      {aadhaarInlineError}
+                    </span>
+                  )}
                 </label>
 
                 <label className="flex flex-col gap-1 text-xs font-semibold">

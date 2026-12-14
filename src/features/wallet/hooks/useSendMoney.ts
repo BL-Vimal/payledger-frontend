@@ -71,6 +71,7 @@ export function useSendMoney(): UseSendMoneyReturn {
     queryKey: ["wallet", "p2p-recipients", wallet?.walletId ?? "default"],
     queryFn: getP2pRecipients,
     staleTime: 30_000,
+    refetchOnMount: "always",
   });
 
   const recipients = recipientsQuery.data ?? [];
