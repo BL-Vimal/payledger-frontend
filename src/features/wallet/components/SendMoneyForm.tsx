@@ -36,6 +36,14 @@ export function SendMoneyForm({
   const recentContacts = recipients.filter((r) => r.isRecentContact);
   const otherUsers = recipients.filter((r) => !r.isRecentContact);
 
+  const formatRecipientOption = (person: P2pRecipient) => {
+    const mobile =
+      person.maskedMobile && person.maskedMobile !== "Not set"
+        ? ` · ${person.maskedMobile}`
+        : "";
+    return `${person.name} · ${person.walletId}${mobile}`;
+  };
+
   return (
     <>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -69,9 +77,9 @@ export function SendMoneyForm({
                   color: "var(--ink-2)",
                 }}
               >
-                No other logged-in or registered customer accounts found yet.
-                Sign in or register another customer account first so their name
-                appears here.
+                No other active PayLedger accounts available yet.
+                Register another customer account first so their name appears
+                here.
               </div>
             ) : (
               <select
@@ -88,16 +96,16 @@ export function SendMoneyForm({
                   <optgroup label="Recent contacts">
                     {recentContacts.map((person) => (
                       <option key={person.id} value={person.id}>
-                        {person.name} · {person.maskedMobile}
+                        {formatRecipientOption(person)}
                       </option>
                     ))}
                   </optgroup>
                 )}
                 {otherUsers.length > 0 && (
-                  <optgroup label="Signed-in / Registered PayLedger users">
+                  <optgroup label="Registered PayLedger users">
                     {otherUsers.map((person) => (
                       <option key={person.id} value={person.id}>
-                        {person.name} · {person.maskedMobile}
+                        {formatRecipientOption(person)}
                       </option>
                     ))}
                   </optgroup>

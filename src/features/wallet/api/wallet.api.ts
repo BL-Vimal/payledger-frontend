@@ -787,6 +787,88 @@ export function getStoredMockTransactions(): WalletTransaction[] {
   return initial;
 }
 
+export interface RazorpayOrderCreateResult {
+  paymentIntentId: number;
+  orderId: string;
+  amountPaise: number;
+  currency: string;
+  keyId: string;
+  status: string;
+  idempotencyKey: string;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerMobile?: string | null;
+}
+
+export interface VerifyRazorpayPaymentResult {
+  paymentIntentId: number;
+  orderId: string;
+  paymentId: string;
+  status: string;
+  journalId: string;
+  idempotentReplay: boolean;
+  summary: WalletSummary;
+  transaction: WalletTransaction;
+}
+
+export async function createRazorpayOrder(
+  amountPaise: number,
+  idempotencyKey?: string
+): Promise<RazorpayOrderCreateResult | null> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const res = await axiosInstance.post<RazorpayOrderCreateResult>(
+        "/payments/razorpay/orders",
+        { amountPaise, idempotencyKey }
+      );
+      return res.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+  return null;
+}
+
+export async function verifyRazorpayPayment(payload: {
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
+}): Promise<VerifyRazorpayPaymentResult | null> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const res = await axiosInstance.post<VerifyRazorpayPaymentResult>(
+        "/payments/razorpay/verify",
+        payload
+      );
+      return res.data;
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+  return null;
+}
+
+export async function recordFailedRazorpayPayment(
+  razorpayOrderId: string,
+  reason?: string
+): Promise<void> {
+  if (USE_MOCK_DATA || !razorpayOrderId) {
+    return;
+  }
+  try {
+    await axiosInstance.post("/payments/razorpay/fail", {
+      razorpayOrderId,
+      reason,
+    });
+  } catch {
+    // Best-effort failure logging; UI still transitions to failed state
+  }
+}
+
 export async function addMoneyToWallet(
   amountPaise: number,
   orderId?: string,
@@ -958,7 +1040,7 @@ function isFrontendKycApprovedForActiveUser(): boolean {
   }
   try {
     const parsed = JSON.parse(raw) as Partial<UserKycRecord>;
-    return parsed.kycStatus === "APPROVED" && Boolean(parsed.reviewedByName);
+    return parsed.kycStatus === "APPROVED" || parsed.tier === "FULL";
   } catch {
     return false;
   }
@@ -972,36 +1054,39 @@ function applyApprovedFrontendKycToWallet(
     return summary;
   }
 
-  if (isFrontendKycApprovedForActiveUser()) {
+  const backendApproved =
+    summary.kycStatus === "APPROVED" ||
+    summary.tier === "FULL" ||
+    Boolean(summary.limits?.p2pAllowed);
+
+  if (backendApproved || isFrontendKycApprovedForActiveUser()) {
+    const isFullFromBackend =
+      backendApproved && (summary.limits?.p2pDailyLimitPaise ?? 0) > 0;
     return {
       ...summary,
       tier: "FULL",
-      tierLabel: "Full KYC",
+      tierLabel: summary.tierLabel || "Full KYC",
       kycStatus: "APPROVED",
       limits: {
         ...summary.limits,
-        balanceCapPaise: 20_000_000,
-        monthlyLoadLimitPaise: 20_000_000,
-        p2pDailyLimitPaise: 5_000_000,
-        txnCountDailyLimit: 20,
+        balanceCapPaise: isFullFromBackend
+          ? summary.limits.balanceCapPaise
+          : Math.max(summary.limits?.balanceCapPaise ?? 0, 20_000_000),
+        monthlyLoadLimitPaise: isFullFromBackend
+          ? summary.limits.monthlyLoadLimitPaise
+          : Math.max(summary.limits?.monthlyLoadLimitPaise ?? 0, 20_000_000),
+        p2pDailyLimitPaise: isFullFromBackend
+          ? summary.limits.p2pDailyLimitPaise
+          : Math.max(summary.limits?.p2pDailyLimitPaise ?? 0, 5_000_000),
+        txnCountDailyLimit: isFullFromBackend
+          ? summary.limits.txnCountDailyLimit
+          : Math.max(summary.limits?.txnCountDailyLimit ?? 0, 20),
         p2pAllowed: summary.status === "ACTIVE",
       },
     };
   }
 
-  return {
-    ...summary,
-    tier: "BASIC",
-    tierLabel: "Basic (min KYC)",
-    limits: {
-      ...summary.limits,
-      balanceCapPaise: 1_000_000,
-      monthlyLoadLimitPaise: 1_000_000,
-      p2pDailyLimitPaise: 0,
-      txnCountDailyLimit: 10,
-      p2pAllowed: false,
-    },
-  };
+  return summary;
 }
 
 function syncBackendWalletSummary(backendSummary: WalletSummary): WalletSummary {
@@ -1231,12 +1316,11 @@ export async function fetchWalletDashboard(
   }
 }
 
-export async function getP2pRecipients(): Promise<P2pRecipient[]> {
+function getStoredP2pRecipientsFallback(): P2pRecipient[] {
   const { userId } = getActiveAuthIdentity();
   const recipients: P2pRecipient[] = [];
   const seenKeys = new Set<string>();
   const currentTxns = getStoredMockTransactions();
-
   const kycQueue = getCustomerKycQueue();
 
   for (const u of readStoredUsersList(KNOWN_USERS_KEY)) {
@@ -1285,6 +1369,24 @@ export async function getP2pRecipients(): Promise<P2pRecipient[]> {
   }
 
   return recipients;
+}
+
+export async function getP2pRecipients(): Promise<P2pRecipient[]> {
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.get<
+        P2pRecipient[] | { items: P2pRecipient[] }
+      >("/transfers/recipients");
+      const raw = response.data;
+      return Array.isArray(raw) ? raw : raw.items ?? [];
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
+  return getStoredP2pRecipientsFallback();
 }
 
 function buildFailedP2pResult(
@@ -1410,8 +1512,6 @@ function creditRecipientStoredWallet(
 export async function sendMoneyP2P(
   payload: SendMoneyPayload
 ): Promise<SendMoneyResult> {
-  const storedPin = assertCustomPinIfSet(payload.pin);
-
   if (!USE_MOCK_DATA) {
     try {
       const response = await axiosInstance.post<SendMoneyResult>(
@@ -1421,6 +1521,7 @@ export async function sendMoneyP2P(
           amountPaise: payload.amountPaise,
           note: payload.note,
           type: "P2P",
+          pin: payload.pin,
         },
         {
           headers: {
@@ -1440,6 +1541,7 @@ export async function sendMoneyP2P(
     }
   }
 
+  const storedPin = assertCustomPinIfSet(payload.pin);
   assertOfflineFallbackPin(payload.pin, storedPin);
 
   if (
@@ -1828,8 +1930,6 @@ function buildFailedMerchantResult(
 export async function payMerchant(
   payload: PayMerchantPayload
 ): Promise<PayMerchantResult> {
-  const storedPin = assertCustomPinIfSet(payload.pin);
-
   if (!USE_MOCK_DATA) {
     try {
       const response = await axiosInstance.post<PayMerchantResult>(
@@ -1838,6 +1938,7 @@ export async function payMerchant(
           merchantId: payload.merchantId,
           amountPaise: payload.amountPaise,
           type: "MERCHANT",
+          pin: payload.pin,
         },
         {
           headers: {
@@ -1857,6 +1958,7 @@ export async function payMerchant(
     }
   }
 
+  const storedPin = assertCustomPinIfSet(payload.pin);
   assertOfflineFallbackPin(payload.pin, storedPin);
 
   if (
@@ -2059,6 +2161,68 @@ function hashUserSeed(input: string): number {
   return hash >>> 0;
 }
 
+const VERHOEFF_D: number[][] = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
+  [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+  [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
+  [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+  [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+  [6, 5, 9, 8, 7, 1, 0, 4, 3, 2],
+  [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
+  [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+  [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+];
+
+const VERHOEFF_P: number[][] = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [1, 5, 7, 6, 2, 8, 3, 0, 9, 4],
+  [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+  [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+  [9, 4, 5, 3, 1, 2, 6, 8, 7, 0],
+  [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+  [2, 7, 9, 3, 8, 0, 6, 4, 1, 5],
+  [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+];
+
+const VERHOEFF_INV = [0, 4, 3, 2, 1, 5, 6, 7, 8, 9];
+
+export function isValidVerhoeff(digits: string): boolean {
+  if (!/^\d+$/.test(digits)) return false;
+  let c = 0;
+  for (let i = 0; i < digits.length; i++) {
+    const digit = Number(digits[digits.length - 1 - i]);
+    c = VERHOEFF_D[c][VERHOEFF_P[i % 8][digit]];
+  }
+  return c === 0;
+}
+
+function computeVerhoeffCheckDigit(baseDigits: string): string {
+  let c = 0;
+  for (let i = 0; i < baseDigits.length; i++) {
+    const digit = Number(baseDigits[baseDigits.length - 1 - i]);
+    c = VERHOEFF_D[c][VERHOEFF_P[(i + 1) % 8][digit]];
+  }
+  return String(VERHOEFF_INV[c]);
+}
+
+export function validateAadhaarInput(raw: string): string | null {
+  const cleanDigits = raw.replace(/\D/g, "");
+  if (!cleanDigits) {
+    return "Enter a valid 12-digit Aadhaar number (cannot start with 0 or 1).";
+  }
+  if (/^[01]/.test(cleanDigits)) {
+    return "Aadhaar number cannot start with 0 or 1.";
+  }
+  if (cleanDigits.length !== 12) {
+    return `Aadhaar must be 12 digits (${cleanDigits.length}/12).`;
+  }
+  if (!isValidVerhoeff(cleanDigits)) {
+    return "Invalid Aadhaar number checksum. Please check the digits entered.";
+  }
+  return null;
+}
+
 export function formatAadhaarInput(raw: string): string {
   const digits = raw.replace(/\D/g, "").slice(0, 12);
   const parts = digits.match(/.{1,4}/g);
@@ -2106,10 +2270,11 @@ export function generateUserKycIds(
   const h3 = hashUserSeed(`${userId}:pan`);
 
   const firstDigit = 2 + (h1 % 8);
-  const part1 = `${firstDigit}${String(h1 % 1000).padStart(3, "0")}`;
-  const part2 = String(Math.floor(h1 / 1000) % 10000).padStart(4, "0");
-  const part3 = String(h2 % 10000).padStart(4, "0");
-  const aadhaarNumber = `${part1} ${part2} ${part3}`;
+  const first11 = `${firstDigit}${String(h1 % 1000).padStart(3, "0")}${String(
+    Math.floor(h1 / 1000) % 10000
+  ).padStart(4, "0")}${String(h2 % 1000).padStart(3, "0")}`;
+  const full12 = `${first11}${computeVerhoeffCheckDigit(first11)}`;
+  const aadhaarNumber = formatAadhaarInput(full12);
 
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const cleanName = fullName.replace(/[^A-Za-z]/g, "").toUpperCase();
@@ -2270,9 +2435,10 @@ export async function submitUserKyc(
   const cleanDigits = payload.aadhaarNumber.replace(/\D/g, "");
   const cleanPan = payload.panNumber.trim().toUpperCase();
 
-  if (!/^\d{12}$/.test(cleanDigits)) {
+  const aadhaarError = validateAadhaarInput(cleanDigits);
+  if (aadhaarError) {
     throw {
-      message: "Enter a valid 12-digit Aadhaar number.",
+      message: aadhaarError,
       statusCode: 400,
     };
   }
@@ -3063,12 +3229,15 @@ function normalizeStatementEntry(raw: Record<string, unknown>): StatementEntry {
 
   const rawType = String(raw.type ?? "TOPUP").toUpperCase();
   const type: TransactionType =
-    rawType === "P2P" ||
-    rawType === "MERCHANT" ||
-    rawType === "REFUND" ||
-    rawType === "ADJUSTMENT"
-      ? (rawType as TransactionType)
-      : "TOPUP";
+    rawType === "P2P" || rawType === "P2P_TRANSFER"
+      ? "P2P"
+      : rawType === "MERCHANT" || rawType === "MERCHANT_PAYMENT"
+        ? "MERCHANT"
+        : rawType === "REFUND" || rawType === "MERCHANT_REFUND"
+          ? "REFUND"
+          : rawType === "ADJUSTMENT" || rawType === "REVERSAL"
+            ? "ADJUSTMENT"
+            : "TOPUP";
 
   const rawDir = String(raw.direction ?? "CREDIT").toUpperCase();
   const direction: TransactionDirection = rawDir === "DEBIT" ? "DEBIT" : "CREDIT";
@@ -3084,7 +3253,7 @@ function normalizeStatementEntry(raw: Record<string, unknown>): StatementEntry {
       : "COMPLETED";
 
   const transaction: WalletTransaction = {
-    id: String(raw.transactionId ?? raw.id ?? `TXN-${Date.now()}`),
+    id: String(raw.postingId ?? raw.transactionId ?? raw.id ?? `TXN-${Date.now()}`),
     type,
     direction,
     amountPaise: Number(raw.amountPaise ?? 0),
@@ -3105,7 +3274,9 @@ function normalizeStatementEntry(raw: Record<string, unknown>): StatementEntry {
 
   return {
     transaction,
-    runningBalancePaise: Number(raw.runningBalancePaise ?? 0),
+    runningBalancePaise: Number(
+      raw.balanceAfterPaise ?? raw.runningBalancePaise ?? 0
+    ),
   };
 }
 
@@ -3128,13 +3299,19 @@ function normalizeStatementExportRecord(
   return {
     id: String(raw.id ?? raw.statementId ?? `STM-${Date.now()}`),
     userId: raw.userId ? String(raw.userId) : undefined,
-    walletId: raw.walletId ? String(raw.walletId) : undefined,
+    walletId: raw.walletId
+      ? String(raw.walletId)
+      : raw.accountNo
+        ? String(raw.accountNo)
+        : undefined,
     ownerName: raw.ownerName ? String(raw.ownerName) : undefined,
     fromDate: String(raw.fromDate ?? raw.from ?? raw.periodFrom ?? ""),
     toDate: String(raw.toDate ?? raw.to ?? raw.periodTo ?? ""),
     format,
     status: normalizeStatementStatusLabel(raw.status),
-    sha256: (raw.sha256 ?? raw.checksum ?? null) as string | null,
+    sha256: (raw.checksumSha256 ?? raw.sha256 ?? raw.checksum ?? null) as
+      | string
+      | null,
     requestedAt: String(
       raw.requestedAt ?? raw.createdAt ?? new Date().toISOString()
     ),
@@ -3172,6 +3349,16 @@ function extractFilenameFromHeaders(
   return plainMatch?.[1]?.trim() || fallback;
 }
 
+function mapStatementTypeFilterToBackend(
+  typeFilter: StatementTransactionTypeFilter
+): string | undefined {
+  if (typeFilter === "ALL") return undefined;
+  if (typeFilter === "P2P") return "P2P_TRANSFER";
+  if (typeFilter === "MERCHANT") return "MERCHANT_PAYMENT";
+  if (typeFilter === "REFUND") return "MERCHANT_REFUND";
+  return typeFilter;
+}
+
 export async function fetchStatementEntries({
   fromDate,
   toDate,
@@ -3191,18 +3378,17 @@ export async function fetchStatementEntries({
 }): Promise<StatementEntriesResponse> {
   if (!USE_MOCK_DATA) {
     try {
+      const backendType = mapStatementTypeFilterToBackend(typeFilter);
       const response = await axiosInstance.get<Record<string, unknown>>(
         "/statements/entries",
         {
           params: {
             from: fromDate,
             to: toDate,
-            fromDate,
-            toDate,
             page: Math.max(0, page - 1),
             size: pageSize,
-            sort: sortOrder === "OLDEST" ? "asc" : "desc",
-            ...(typeFilter !== "ALL" ? { type: typeFilter } : {}),
+            sortDir: sortOrder === "OLDEST" ? "ASC" : "DESC",
+            ...(backendType ? { type: backendType } : {}),
             ...(directionFilter !== "ALL"
               ? { direction: directionFilter }
               : {}),
@@ -3211,13 +3397,29 @@ export async function fetchStatementEntries({
       );
 
       const data = response.data;
+      const entriesContainer =
+        !Array.isArray(data) &&
+        data.entries &&
+        typeof data.entries === "object" &&
+        !Array.isArray(data.entries)
+          ? (data.entries as Record<string, unknown>)
+          : null;
+
       const rawItems = Array.isArray(data)
         ? data
-        : ((data.entries ??
-            data.content ??
-            data.items ??
-            data.transactions ??
-            []) as unknown[]);
+        : Array.isArray(data.entries)
+          ? data.entries
+          : Array.isArray(entriesContainer?.items)
+            ? (entriesContainer.items as unknown[])
+            : Array.isArray(entriesContainer?.content)
+              ? (entriesContainer.content as unknown[])
+              : Array.isArray(data.content)
+                ? (data.content as unknown[])
+                : Array.isArray(data.items)
+                  ? (data.items as unknown[])
+                  : Array.isArray(data.transactions)
+                    ? (data.transactions as unknown[])
+                    : [];
 
       const entries = rawItems.map((item) =>
         normalizeStatementEntry(item as Record<string, unknown>)
@@ -3228,11 +3430,19 @@ export async function fetchStatementEntries({
         unknown
       >;
       const totalElements = Number(
-        data.totalElements ?? data.totalItems ?? data.totalCount ?? entries.length
+        entriesContainer?.totalElements ??
+          data.totalElements ??
+          data.totalItems ??
+          data.totalCount ??
+          entries.length
       );
       const totalPages = Math.max(
         1,
-        Number(data.totalPages ?? Math.ceil(totalElements / Math.max(1, pageSize)))
+        Number(
+          entriesContainer?.totalPages ??
+            data.totalPages ??
+            Math.ceil(totalElements / Math.max(1, pageSize))
+        )
       );
 
       return {
@@ -3331,8 +3541,6 @@ export async function generateStatementExport({
   fromDate,
   toDate,
   format,
-  typeFilter,
-  directionFilter,
   ownerName,
   walletId,
   totals,
@@ -3355,13 +3563,9 @@ export async function generateStatementExport({
       const response = await axiosInstance.post<Record<string, unknown>>(
         "/statements",
         {
-          from: fromDate,
-          to: toDate,
-          fromDate,
-          toDate,
+          periodFrom: fromDate,
+          periodTo: toDate,
           format,
-          ...(typeFilter !== "ALL" ? { type: typeFilter } : {}),
-          ...(directionFilter !== "ALL" ? { direction: directionFilter } : {}),
         }
       );
       return normalizeStatementExportRecord(response.data);
@@ -3496,8 +3700,6 @@ export async function directDownloadStatement({
   fromDate,
   toDate,
   format,
-  typeFilter,
-  directionFilter,
   ownerName,
   walletId,
   totals,
@@ -3519,13 +3721,7 @@ export async function directDownloadStatement({
         params: {
           from: fromDate,
           to: toDate,
-          fromDate,
-          toDate,
           format,
-          ...(typeFilter !== "ALL" ? { type: typeFilter } : {}),
-          ...(directionFilter !== "ALL"
-            ? { direction: directionFilter }
-            : {}),
         },
         responseType: "blob",
       });
