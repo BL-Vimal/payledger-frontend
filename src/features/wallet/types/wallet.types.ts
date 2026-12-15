@@ -266,6 +266,16 @@ export interface SendOtpResult {
   testOtpCode?: string;
 }
 
+export const MAX_CONTACT_CHANGE_ATTEMPTS = 3;
+
+export interface ProfileContactChangeState {
+  mobileChangesUsed: number;
+  emailChangesUsed: number;
+  mobile?: string | null;
+  maskedMobile?: string | null;
+  email?: string | null;
+}
+
 export type WalletPinOtpPurpose = "CHANGE_PIN" | "FORGOT_PIN";
 
 export interface WalletPinStatus {
