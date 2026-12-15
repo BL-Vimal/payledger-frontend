@@ -15,6 +15,7 @@ import {
   formatAadhaarInput,
   formatPanInput,
   generateUserKycIds,
+  getStoredProfileContactState,
   sendContactOtp,
   submitUserKyc,
   validateAadhaarInput,
@@ -24,6 +25,7 @@ import { useWallet, WALLET_QUERY_KEYS } from "./useWallet";
 import type {
   ContactVerificationChannel,
   ContactVerificationState,
+  ProfileContactChangeState,
   SendOtpResult,
   UserDeviceSession,
   UserKycRecord,
@@ -55,6 +57,7 @@ export interface UseProfileKycReturn {
   customerSince: string;
   devices: UserDeviceSession[];
   currentDeviceId: string;
+  contactChangeState: ProfileContactChangeState;
   startEditing: () => void;
   cancelEditing: () => void;
   handleAadhaarChange: (value: string) => void;
@@ -65,6 +68,10 @@ export interface UseProfileKycReturn {
   handleOtpInputChange: (value: string) => void;
   handleVerifyOtp: (e: FormEvent) => void;
   handleCancelOtp: () => void;
+  handleContactChangeUpdated: (
+    nextState: ProfileContactChangeState,
+    channel: ContactVerificationChannel
+  ) => void;
   handleDeviceSignOut: (deviceId: string) => void;
   refreshProfile: () => Promise<void>;
 }
@@ -76,7 +83,7 @@ export interface UseProfileKycReturn {
 export function useProfileKyc(): UseProfileKycReturn {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, setUser, logout } = useAuth();
   const userId = user?.id ?? "USR-1001";
 
   const {
@@ -126,6 +133,8 @@ export function useProfileKyc(): UseProfileKycReturn {
     currentDeviceId: string;
     devices: UserDeviceSession[];
   }>(() => getUserDeviceSessions(userId));
+  const [contactChangeState, setContactChangeState] =
+    useState<ProfileContactChangeState>(() => getStoredProfileContactState());
 
   const kyc = kycQuery.data;
   const verification = verificationQuery.data;
@@ -340,6 +349,20 @@ export function useProfileKyc(): UseProfileKycReturn {
     }
   };
 
+  const handleContactChangeUpdated = (
+    nextState: ProfileContactChangeState,
+    channel: ContactVerificationChannel
+  ) => {
+    setContactChangeState(nextState);
+    if (nextState.email && user && user.email !== nextState.email) {
+      setUser({ ...user, email: nextState.email });
+    }
+    setSuccessMsg(
+      channel === "MOBILE" ? "Phone number updated." : "Email updated."
+    );
+    void queryClient.invalidateQueries({ queryKey: WALLET_QUERY_KEYS.all });
+  };
+
   const refreshProfile = async () => {
     setDeviceSnapshot(getUserDeviceSessions(userId));
     await Promise.all([
@@ -386,6 +409,7 @@ export function useProfileKyc(): UseProfileKycReturn {
     customerSince,
     devices: deviceSnapshot.devices,
     currentDeviceId: deviceSnapshot.currentDeviceId,
+    contactChangeState,
     startEditing,
     cancelEditing,
     handleAadhaarChange,
@@ -396,6 +420,7 @@ export function useProfileKyc(): UseProfileKycReturn {
     handleOtpInputChange,
     handleVerifyOtp,
     handleCancelOtp,
+    handleContactChangeUpdated,
     handleDeviceSignOut,
     refreshProfile,
   };

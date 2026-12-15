@@ -1,6 +1,7 @@
 import {
   useEffect,
   useRef,
+  useState,
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
@@ -12,10 +13,12 @@ import {
   maskAadhaarNumber,
   validateAadhaarInput,
 } from "../api/wallet.api";
+import { ChangeContactModal } from "../components/ChangeContactModal";
 import { useProfileKyc } from "../hooks/useProfileKyc";
 import {
   formatWalletTimestamp,
   KYC_STATUS_LABELS,
+  MAX_CONTACT_CHANGE_ATTEMPTS,
   type ContactVerificationChannel,
   type KycStatus,
 } from "../types/wallet.types";
@@ -462,6 +465,9 @@ function OtpVerificationModal({
  * Aadhaar & PAN KYC info, Tier limits, and Devices.
  */
 function ProfilePage() {
+  const [changeContactChannel, setChangeContactChannel] =
+    useState<ContactVerificationChannel | null>(null);
+
   const {
     user,
     wallet,
@@ -486,6 +492,7 @@ function ProfilePage() {
     customerSince,
     devices,
     currentDeviceId,
+    contactChangeState,
     startEditing,
     cancelEditing,
     handleAadhaarChange,
@@ -495,6 +502,7 @@ function ProfilePage() {
     handleOtpInputChange,
     handleVerifyOtp,
     handleCancelOtp,
+    handleContactChangeUpdated,
     handleDeviceSignOut,
     refreshProfile,
   } = useProfileKyc();
@@ -581,6 +589,20 @@ function ProfilePage() {
   const emailVerified = Boolean(verification?.emailVerified);
   const isContactVerified = mobileVerified && emailVerified;
 
+  const displayMaskedMobile =
+    contactChangeState.maskedMobile || wallet.maskedMobile;
+  const displayEmail = contactChangeState.email || user?.email || "—";
+  const mobileChangesUsed = contactChangeState.mobileChangesUsed;
+  const emailChangesUsed = contactChangeState.emailChangesUsed;
+  const mobileChangesLeft = Math.max(
+    0,
+    MAX_CONTACT_CHANGE_ATTEMPTS - mobileChangesUsed
+  );
+  const emailChangesLeft = Math.max(
+    0,
+    MAX_CONTACT_CHANGE_ATTEMPTS - emailChangesUsed
+  );
+
   const aadhaarInlineError =
     aadhaarInput.length > 0 ? validateAadhaarInput(aadhaarInput) : null;
 
@@ -651,8 +673,78 @@ function ProfilePage() {
           <h3 className="m-0 mb-3 text-[15px] font-semibold">Account</h3>
 
           <dl className="m-0 space-y-0.5">
-            <KeyValueRow label="Mobile" value={wallet.maskedMobile} mono />
-            <KeyValueRow label="Email" value={user?.email || "—"} />
+            <KeyValueRow
+              label="Mobile"
+              mono
+              value={
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <span>{displayMaskedMobile}</span>
+                  <button
+                    type="button"
+                    disabled={mobileChangesLeft === 0}
+                    onClick={() => setChangeContactChannel("MOBILE")}
+                    title={
+                      mobileChangesLeft === 0
+                        ? "Maximum 3 phone number changes reached"
+                        : `${mobileChangesLeft} of ${MAX_CONTACT_CHANGE_ATTEMPTS} changes remaining`
+                    }
+                    className="rounded border px-2 py-0.5 text-[11px] font-semibold cursor-pointer transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                    style={{
+                      fontFamily: "var(--f-sans, inherit)",
+                      borderColor:
+                        mobileChangesLeft === 0
+                          ? "var(--line-2)"
+                          : "var(--primary)",
+                      backgroundColor:
+                        mobileChangesLeft === 0
+                          ? "var(--surface-2)"
+                          : "var(--primary-soft)",
+                      color:
+                        mobileChangesLeft === 0
+                          ? "var(--ink-3)"
+                          : "var(--primary)",
+                    }}
+                  >
+                    {mobileChangesLeft === 0 ? "Limit 3/3" : "Change"}
+                  </button>
+                </span>
+              }
+            />
+            <KeyValueRow
+              label="Email"
+              value={
+                <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                  <span>{displayEmail}</span>
+                  <button
+                    type="button"
+                    disabled={emailChangesLeft === 0}
+                    onClick={() => setChangeContactChannel("EMAIL")}
+                    title={
+                      emailChangesLeft === 0
+                        ? "Maximum 3 email changes reached"
+                        : `${emailChangesLeft} of ${MAX_CONTACT_CHANGE_ATTEMPTS} changes remaining`
+                    }
+                    className="rounded border px-2 py-0.5 text-[11px] font-semibold cursor-pointer transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
+                    style={{
+                      borderColor:
+                        emailChangesLeft === 0
+                          ? "var(--line-2)"
+                          : "var(--primary)",
+                      backgroundColor:
+                        emailChangesLeft === 0
+                          ? "var(--surface-2)"
+                          : "var(--primary-soft)",
+                      color:
+                        emailChangesLeft === 0
+                          ? "var(--ink-3)"
+                          : "var(--primary)",
+                    }}
+                  >
+                    {emailChangesLeft === 0 ? "Limit 3/3" : "Change"}
+                  </button>
+                </span>
+              }
+            />
             <KeyValueRow label="Wallet id" value={wallet.walletId} mono />
             <KeyValueRow label="Customer since" value={customerSince} mono />
             <KeyValueRow label="Tier" value={effectiveTierLabel} />
@@ -665,7 +757,7 @@ function ProfilePage() {
           >
             <VerificationStatusCard
               title={mobileVerified ? "Phone verified" : "Phone not verified"}
-              targetValue={wallet.maskedMobile}
+              targetValue={displayMaskedMobile}
               isVerified={mobileVerified}
               verifiedAt={verification?.mobileVerifiedAt}
               channel="MOBILE"
@@ -674,7 +766,9 @@ function ProfilePage() {
             />
             <VerificationStatusCard
               title={emailVerified ? "Email verified" : "Email not verified"}
-              targetValue={user?.email || "No email"}
+              targetValue={
+                displayEmail !== "—" ? displayEmail : "No email"
+              }
               isVerified={emailVerified}
               verifiedAt={verification?.emailVerifiedAt}
               channel="EMAIL"
@@ -1137,8 +1231,10 @@ function ProfilePage() {
             otpHint?.channel === activeOtpChannel && otpHint.maskedTarget
               ? otpHint.maskedTarget
               : activeOtpChannel === "MOBILE"
-                ? wallet.maskedMobile
-                : user?.email || "registered email"
+                ? displayMaskedMobile
+                : displayEmail !== "—"
+                  ? displayEmail
+                  : "registered email"
           }
           otpInput={otpInput}
           testOtpCode={
@@ -1153,6 +1249,31 @@ function ProfilePage() {
           onResend={() => void handleSendOtp(activeOtpChannel)}
           onVerify={handleVerifyOtp}
           onClose={handleCancelOtp}
+        />
+      )}
+
+      {changeContactChannel && (
+        <ChangeContactModal
+          channel={changeContactChannel}
+          currentDisplayValue={
+            changeContactChannel === "MOBILE"
+              ? displayMaskedMobile
+              : displayEmail
+          }
+          currentRawValue={
+            changeContactChannel === "MOBILE"
+              ? contactChangeState.mobile
+              : displayEmail !== "—"
+                ? displayEmail
+                : null
+          }
+          changesUsed={
+            changeContactChannel === "MOBILE"
+              ? mobileChangesUsed
+              : emailChangesUsed
+          }
+          onClose={() => setChangeContactChannel(null)}
+          onUpdated={handleContactChangeUpdated}
         />
       )}
     </div>

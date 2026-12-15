@@ -22,6 +22,8 @@ import {
   type PayMerchantPayload,
   type PayMerchantResult,
   type PinOtpSendResult,
+  MAX_CONTACT_CHANGE_ATTEMPTS,
+  type ProfileContactChangeState,
   type SagaStep,
   type SendMoneyPayload,
   type SendMoneyResult,
@@ -606,6 +608,8 @@ const STORAGE_STATEMENT_EXPORTS_KEY = "payledger-statement-exports";
 const STORAGE_CONTACT_VERIFY_KEY = "payledger-mock-contact-verify";
 const STORAGE_OTP_CHALLENGE_KEY = "payledger-mock-otp-challenges";
 const STORAGE_WALLET_PIN_KEY = "payledger-wallet-pin";
+const STORAGE_CONTACT_CHANGE_KEY = "payledger-profile-contact-changes";
+const STORAGE_CONTACT_CHANGE_OTP_KEY = "payledger-profile-contact-change-otps";
 
 function getScopedKeyForUser(
   prefix: string,
@@ -642,6 +646,273 @@ function getScopedContactVerifyKey(): string {
 function getScopedOtpChallengeKey(): string {
   const { userId, isDemoRohan } = getActiveAuthIdentity();
   return getScopedKeyForUser(STORAGE_OTP_CHALLENGE_KEY, userId, isDemoRohan);
+}
+
+function getScopedContactChangeKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_CONTACT_CHANGE_KEY, userId, isDemoRohan);
+}
+
+function getScopedContactChangeOtpKey(): string {
+  const { userId, isDemoRohan } = getActiveAuthIdentity();
+  return getScopedKeyForUser(STORAGE_CONTACT_CHANGE_OTP_KEY, userId, isDemoRohan);
+}
+
+export function getStoredProfileContactState(): ProfileContactChangeState {
+  const defaultState: ProfileContactChangeState = {
+    mobileChangesUsed: 0,
+    emailChangesUsed: 0,
+    mobile: null,
+    maskedMobile: null,
+    email: null,
+  };
+
+  if (typeof window === "undefined") {
+    return defaultState;
+  }
+
+  const raw = localStorage.getItem(getScopedContactChangeKey());
+  if (!raw) {
+    return defaultState;
+  }
+
+  try {
+    const parsed = JSON.parse(raw) as Partial<ProfileContactChangeState>;
+    return {
+      mobileChangesUsed: Math.min(
+        MAX_CONTACT_CHANGE_ATTEMPTS,
+        Math.max(0, Number(parsed.mobileChangesUsed ?? 0) || 0)
+      ),
+      emailChangesUsed: Math.min(
+        MAX_CONTACT_CHANGE_ATTEMPTS,
+        Math.max(0, Number(parsed.emailChangesUsed ?? 0) || 0)
+      ),
+      mobile: typeof parsed.mobile === "string" ? parsed.mobile : null,
+      maskedMobile:
+        typeof parsed.maskedMobile === "string" ? parsed.maskedMobile : null,
+      email: typeof parsed.email === "string" ? parsed.email : null,
+    };
+  } catch {
+    return defaultState;
+  }
+}
+
+function validateNewContactValue(
+  channel: ContactVerificationChannel,
+  rawValue: string,
+  currentValue?: string | null
+): { cleanValue: string; maskedTarget: string } {
+  if (channel === "MOBILE") {
+    const clean = rawValue.replace(/\D/g, "");
+    if (!/^[6-9]\d{9}$/.test(clean)) {
+      throw {
+        message:
+          "Enter a valid 10-digit mobile number starting with 6, 7, 8 or 9.",
+        statusCode: 400,
+      };
+    }
+    const existingDigits = (currentValue ?? "").replace(/\D/g, "");
+    if (existingDigits && clean === existingDigits) {
+      throw {
+        message: "New mobile number must be different from your current one.",
+        statusCode: 400,
+      };
+    }
+    return {
+      cleanValue: clean,
+      maskedTarget: maskMobileNumber(clean),
+    };
+  }
+
+  const cleanEmail = rawValue.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw {
+      message: "Enter a valid email address.",
+      statusCode: 400,
+    };
+  }
+  if (currentValue && cleanEmail === currentValue.trim().toLowerCase()) {
+    throw {
+      message: "New email address must be different from your current email.",
+      statusCode: 400,
+    };
+  }
+  return {
+    cleanValue: cleanEmail,
+    maskedTarget: cleanEmail,
+  };
+}
+
+export async function sendProfileContactChangeOtp(
+  channel: ContactVerificationChannel,
+  newValue: string,
+  currentValue?: string | null
+): Promise<SendOtpResult> {
+  const state = getStoredProfileContactState();
+  const used =
+    channel === "MOBILE" ? state.mobileChangesUsed : state.emailChangesUsed;
+  if (used >= MAX_CONTACT_CHANGE_ATTEMPTS) {
+    throw {
+      message: `Maximum ${MAX_CONTACT_CHANGE_ATTEMPTS} ${
+        channel === "MOBILE" ? "phone number" : "email"
+      } changes reached.`,
+      statusCode: 400,
+    };
+  }
+
+  const { cleanValue, maskedTarget } = validateNewContactValue(
+    channel,
+    newValue,
+    currentValue
+  );
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresInSeconds = 300;
+
+  if (typeof window !== "undefined") {
+    let challenges: Record<
+      string,
+      { code: string; targetValue: string; expiresAt: number }
+    > = {};
+    const raw = localStorage.getItem(getScopedContactChangeOtpKey());
+    if (raw) {
+      try {
+        challenges = JSON.parse(raw) as typeof challenges;
+      } catch {
+        challenges = {};
+      }
+    }
+    challenges[channel] = {
+      code,
+      targetValue: cleanValue,
+      expiresAt: Date.now() + expiresInSeconds * 1000,
+    };
+    localStorage.setItem(
+      getScopedContactChangeOtpKey(),
+      JSON.stringify(challenges)
+    );
+  }
+
+  return {
+    channel,
+    maskedTarget,
+    expiresInSeconds,
+    testOtpCode: code,
+  };
+}
+
+export async function verifyAndApplyProfileContactChange(
+  channel: ContactVerificationChannel,
+  newValue: string,
+  otp: string
+): Promise<ProfileContactChangeState> {
+  const cleanOtp = otp.replace(/\D/g, "");
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    throw {
+      message: "Enter the 6-digit OTP code.",
+      statusCode: 400,
+    };
+  }
+
+  const state = getStoredProfileContactState();
+  const used =
+    channel === "MOBILE" ? state.mobileChangesUsed : state.emailChangesUsed;
+  if (used >= MAX_CONTACT_CHANGE_ATTEMPTS) {
+    throw {
+      message: `Maximum ${MAX_CONTACT_CHANGE_ATTEMPTS} ${
+        channel === "MOBILE" ? "phone number" : "email"
+      } changes reached.`,
+      statusCode: 400,
+    };
+  }
+
+  const { cleanValue, maskedTarget } = validateNewContactValue(
+    channel,
+    newValue
+  );
+
+  if (typeof window === "undefined") {
+    throw { message: "OTP verification unavailable offline.", statusCode: 400 };
+  }
+
+  const rawChallenges = localStorage.getItem(getScopedContactChangeOtpKey());
+  let challenges: Record<
+    string,
+    { code: string; targetValue: string; expiresAt: number }
+  > = {};
+  if (rawChallenges) {
+    try {
+      challenges = JSON.parse(rawChallenges) as typeof challenges;
+    } catch {
+      challenges = {};
+    }
+  }
+
+  const activeChallenge = challenges[channel];
+  if (!activeChallenge || activeChallenge.targetValue !== cleanValue) {
+    throw {
+      message: "No active OTP for this value. Click Get OTP first.",
+      statusCode: 400,
+    };
+  }
+
+  if (Date.now() > activeChallenge.expiresAt) {
+    throw {
+      message: "OTP expired. Click Resend OTP to get a new code.",
+      statusCode: 400,
+    };
+  }
+
+  if (activeChallenge.code !== cleanOtp) {
+    throw {
+      message: "Incorrect OTP. Please check the 6-digit code and try again.",
+      statusCode: 400,
+    };
+  }
+
+  const nextState: ProfileContactChangeState =
+    channel === "MOBILE"
+      ? {
+          ...state,
+          mobileChangesUsed: Math.min(
+            MAX_CONTACT_CHANGE_ATTEMPTS,
+            state.mobileChangesUsed + 1
+          ),
+          mobile: cleanValue,
+          maskedMobile: maskedTarget,
+        }
+      : {
+          ...state,
+          emailChangesUsed: Math.min(
+            MAX_CONTACT_CHANGE_ATTEMPTS,
+            state.emailChangesUsed + 1
+          ),
+          email: cleanValue,
+        };
+
+  delete challenges[channel];
+  localStorage.setItem(
+    getScopedContactChangeOtpKey(),
+    JSON.stringify(challenges)
+  );
+  localStorage.setItem(getScopedContactChangeKey(), JSON.stringify(nextState));
+
+  if (channel === "MOBILE") {
+    const walletKey = getScopedWalletKey();
+    const rawWallet = localStorage.getItem(walletKey);
+    if (rawWallet) {
+      try {
+        const parsedWallet = JSON.parse(rawWallet) as WalletSummary;
+        localStorage.setItem(
+          walletKey,
+          JSON.stringify({ ...parsedWallet, maskedMobile: maskedTarget })
+        );
+      } catch {
+        // Ignore malformed wallet cache
+      }
+    }
+  }
+
+  return nextState;
 }
 
 function getScopedWalletPinKey(): string {
