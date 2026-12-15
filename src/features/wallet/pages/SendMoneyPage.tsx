@@ -91,6 +91,7 @@ function SendMoneyPage() {
     isSubmitting,
     isLoading,
     isError,
+    recipientsError,
     resultTxn,
     visibleStepCount,
     replayMessage,
@@ -178,6 +179,7 @@ function SendMoneyPage() {
           amountInput={amountInput}
           note={note}
           errorMsg={errorMsg}
+          recipientsError={recipientsError}
           onRecipientChange={(id) => {
             setRecipientId(id);
             setErrorMsg(null);

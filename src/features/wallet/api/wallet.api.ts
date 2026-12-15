@@ -1316,77 +1316,26 @@ export async function fetchWalletDashboard(
   }
 }
 
-function getStoredP2pRecipientsFallback(): P2pRecipient[] {
-  const { userId } = getActiveAuthIdentity();
-  const recipients: P2pRecipient[] = [];
-  const seenKeys = new Set<string>();
-  const currentTxns = getStoredMockTransactions();
-  const kycQueue = getCustomerKycQueue();
-
-  for (const u of readStoredUsersList(KNOWN_USERS_KEY)) {
-    const resolvedId = (u.keycloakUserId ?? String(u.id ?? "")).trim();
-    const role = (u.role ?? "").toUpperCase();
-    if (!resolvedId || resolvedId === userId || role !== "CUSTOMER") {
-      continue;
-    }
-
-    const normalizedUsername = (u.username ?? "").trim().toLowerCase();
-    const idKey = `id:${resolvedId}`;
-    const userKey = normalizedUsername ? `user:${normalizedUsername}` : "";
-    if (seenKeys.has(idKey) || (userKey && seenKeys.has(userKey))) {
-      continue;
-    }
-
-    seenKeys.add(idKey);
-    if (userKey) {
-      seenKeys.add(userKey);
-    }
-
-    const displayName = (u.name || u.username || "Customer").trim();
-    const walletId = buildWalletIdForUser(resolvedId, resolvedId === "USR-1001");
-    const isRecentContact = currentTxns.some(
-      (txn) =>
-        txn.type === "P2P" &&
-        txn.status === "COMPLETED" &&
-        (txn.counterpartyName?.trim().toLowerCase() === displayName.toLowerCase() ||
-          Boolean(txn.journal?.lines.some((line) => line.accountId === walletId)))
-    );
-
-    const queueMatch = kycQueue.find((q) => q.userId === resolvedId);
-    const recipientTier =
-      resolvedId === "USR-1001" || queueMatch?.status === "Approved"
-        ? "FULL"
-        : "BASIC";
-
-    recipients.push({
-      id: resolvedId,
-      walletId,
-      name: displayName,
-      maskedMobile: maskMobileNumber(u.mobile, "98•••••000"),
-      tier: recipientTier,
-      isRecentContact,
-    });
-  }
-
-  return recipients;
-}
-
 export async function getP2pRecipients(): Promise<P2pRecipient[]> {
-  if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.get<
-        P2pRecipient[] | { items: P2pRecipient[] }
-      >("/transfers/recipients");
-      const raw = response.data;
-      return Array.isArray(raw) ? raw : raw.items ?? [];
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
+  try {
+    const response = await axiosInstance.get<
+      P2pRecipient[] | { items?: P2pRecipient[]; recipients?: P2pRecipient[] }
+    >("/transfers/recipients");
+    const raw = response.data;
+    if (Array.isArray(raw)) {
+      return raw;
     }
+    return raw?.items ?? raw?.recipients ?? [];
+  } catch (error) {
+    if (axios.isAxiosError(error) && !error.response) {
+      throw {
+        message:
+          "Backend server is unavailable. Recipients can only be loaded from the backend.",
+        statusCode: 503,
+      };
+    }
+    throw handleApiError(error);
   }
-
-  return getStoredP2pRecipientsFallback();
 }
 
 function buildFailedP2pResult(
