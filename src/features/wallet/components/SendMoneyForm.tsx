@@ -1,4 +1,5 @@
-import type { FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { SearchInput } from "./SearchInput";
 import {
   formatInr,
   formatInrWhole,
@@ -13,6 +14,7 @@ export interface SendMoneyFormProps {
   amountInput: string;
   note: string;
   errorMsg: string | null;
+  recipientsError?: string | null;
   onRecipientChange: (id: string) => void;
   onAmountChange: (value: string) => void;
   onNoteChange: (value: string) => void;
@@ -21,6 +23,27 @@ export interface SendMoneyFormProps {
 
 const QUICK_AMOUNT_CHIPS = [100, 500, 1000, 5000];
 
+function filterRecipients(
+  list: P2pRecipient[],
+  query: string
+): P2pRecipient[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return list;
+  return list.filter((person) =>
+    [person.name, person.walletId, person.maskedMobile].some((field) =>
+      field?.toLowerCase().includes(normalized)
+    )
+  );
+}
+
+function formatRecipientOption(person: P2pRecipient): string {
+  const mobile =
+    person.maskedMobile && person.maskedMobile !== "Not set"
+      ? ` · ${person.maskedMobile}`
+      : "";
+  return `${person.name} · ${person.walletId}${mobile}`;
+}
+
 export function SendMoneyForm({
   wallet,
   recipients,
@@ -28,21 +51,63 @@ export function SendMoneyForm({
   amountInput,
   note,
   errorMsg,
+  recipientsError,
   onRecipientChange,
   onAmountChange,
   onNoteChange,
   onSubmit,
 }: SendMoneyFormProps) {
-  const recentContacts = recipients.filter((r) => r.isRecentContact);
-  const otherUsers = recipients.filter((r) => !r.isRecentContact);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [listOpen, setListOpen] = useState<boolean>(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
 
-  const formatRecipientOption = (person: P2pRecipient) => {
-    const mobile =
-      person.maskedMobile && person.maskedMobile !== "Not set"
-        ? ` · ${person.maskedMobile}`
-        : "";
-    return `${person.name} · ${person.walletId}${mobile}`;
+  const filteredRecipients = filterRecipients(recipients, searchQuery);
+  const selectedRecipient = recipientId
+    ? recipients.find((r) => r.id === recipientId)
+    : undefined;
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        pickerRef.current &&
+        !pickerRef.current.contains(event.target as Node)
+      ) {
+        setListOpen(false);
+      }
+    };
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setListOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleEscape);
+    };
+  }, []);
+
+  const handleSearchChange = (nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    if (recipientId) {
+      onRecipientChange("");
+    }
+    setListOpen(nextQuery.trim().length > 0);
   };
+
+  const handlePickRecipient = (person: P2pRecipient) => {
+    onRecipientChange(person.id);
+    setSearchQuery("");
+    setListOpen(false);
+  };
+
+  const showMatches = listOpen && searchQuery.trim().length > 0;
+  const searchInputValue = listOpen
+    ? searchQuery
+    : selectedRecipient
+      ? formatRecipientOption(selectedRecipient)
+      : searchQuery;
 
   return (
     <>
@@ -66,9 +131,23 @@ export function SendMoneyForm({
         }}
       >
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
-          <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          <div className="flex flex-col gap-1.5 text-sm font-semibold">
             <span>To</span>
-            {recipients.length === 0 ? (
+
+            {recipientsError ? (
+              <div
+                role="alert"
+                className="rounded-md border px-3 py-2.5 text-xs font-medium"
+                style={{
+                  borderColor: "var(--bad)",
+                  backgroundColor:
+                    "color-mix(in srgb, var(--bad) 10%, var(--surface))",
+                  color: "var(--bad)",
+                }}
+              >
+                {recipientsError}
+              </div>
+            ) : recipients.length === 0 ? (
               <div
                 className="rounded-md border px-3 py-2.5 text-xs font-normal"
                 style={{
@@ -77,42 +156,77 @@ export function SendMoneyForm({
                   color: "var(--ink-2)",
                 }}
               >
-                No other active PayLedger accounts available yet.
-                Register another customer account first so their name appears
-                here.
+                No eligible recipients returned by the backend yet.
               </div>
             ) : (
-              <select
-                value={recipientId}
-                onChange={(e) => onRecipientChange(e.target.value)}
-                className="w-full rounded-md border px-3 py-2.5 text-sm font-medium"
-                style={{
-                  borderColor: "var(--line-2)",
-                  backgroundColor: "var(--surface-2)",
-                  color: "var(--ink)",
-                }}
-              >
-                {recentContacts.length > 0 && (
-                  <optgroup label="Recent contacts">
-                    {recentContacts.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {formatRecipientOption(person)}
-                      </option>
-                    ))}
-                  </optgroup>
+              <div ref={pickerRef} className="relative space-y-2">
+                <SearchInput
+                  value={searchInputValue}
+                  onChange={handleSearchChange}
+                  onFocus={() => {
+                    setSearchQuery("");
+                    setListOpen(true);
+                  }}
+                  placeholder="Search user by name, wallet ID, or mobile…"
+                  ariaLabel="Search recipient user"
+                />
+
+                {showMatches && (
+                  <div
+                    role="listbox"
+                    aria-label="Matching users"
+                    className="max-h-52 overflow-y-auto rounded-md border shadow-sm"
+                    style={{
+                      borderColor: "var(--line-2)",
+                      backgroundColor: "var(--surface)",
+                    }}
+                  >
+                    {filteredRecipients.length === 0 ? (
+                      <div
+                        className="px-3 py-2.5 text-xs font-normal"
+                        style={{ color: "var(--ink-2)" }}
+                      >
+                        No users matching &ldquo;{searchQuery.trim()}&rdquo;.
+                      </div>
+                    ) : (
+                      filteredRecipients.map((person) => {
+                        const isSelected = person.id === selectedRecipient?.id;
+                        return (
+                          <button
+                            key={person.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => handlePickRecipient(person)}
+                            className="flex w-full items-center justify-between gap-2 border-b px-3 py-2 text-left text-xs font-medium cursor-pointer transition hover:bg-[var(--surface-2)] last:border-b-0"
+                            style={{
+                              borderColor: "var(--line)",
+                              backgroundColor: isSelected
+                                ? "var(--primary-soft)"
+                                : "transparent",
+                              color: "var(--ink)",
+                            }}
+                          >
+                            <span className="truncate">
+                              {formatRecipientOption(person)}
+                            </span>
+                            {isSelected && (
+                              <span
+                                className="shrink-0 font-bold"
+                                style={{ color: "var(--primary)" }}
+                              >
+                                ✓
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
                 )}
-                {otherUsers.length > 0 && (
-                  <optgroup label="Registered PayLedger users">
-                    {otherUsers.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {formatRecipientOption(person)}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+              </div>
             )}
-          </label>
+          </div>
 
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
             <span>Amount (₹)</span>
@@ -195,7 +309,7 @@ export function SendMoneyForm({
           <div className="pt-1">
             <button
               type="submit"
-              disabled={recipients.length === 0}
+              disabled={Boolean(recipientsError) || !selectedRecipient}
               className="rounded-md px-5 py-2.5 text-[13px] font-semibold cursor-pointer transition disabled:opacity-50 disabled:cursor-not-allowed"
               style={{
                 backgroundColor: "var(--primary)",

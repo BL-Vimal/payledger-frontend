@@ -32,6 +32,7 @@ export interface UseSendMoneyReturn {
   isSubmitting: boolean;
   isLoading: boolean;
   isError: boolean;
+  recipientsError: string | null;
   resultTxn: WalletTransaction | null;
   visibleStepCount: number;
   replayMessage: string | null;
@@ -72,9 +73,13 @@ export function useSendMoney(): UseSendMoneyReturn {
     queryFn: getP2pRecipients,
     staleTime: 30_000,
     refetchOnMount: "always",
+    retry: 1,
   });
 
   const recipients = recipientsQuery.data ?? [];
+  const recipientsError = recipientsQuery.isError
+    ? extractErrorMessage(recipientsQuery.error)
+    : null;
 
   const [step, setStep] = useState<SendStep>("form");
   const [recipientId, setRecipientId] = useState<string>("");
@@ -89,8 +94,10 @@ export function useSendMoney(): UseSendMoneyReturn {
   const [visibleStepCount, setVisibleStepCount] = useState<number>(0);
   const [replayMessage, setReplayMessage] = useState<string | null>(null);
 
-  const activeRecipientId = recipientId || recipients[0]?.id || "";
-  const selectedRecipient = recipients.find((r) => r.id === activeRecipientId);
+  const activeRecipientId = recipientId;
+  const selectedRecipient = activeRecipientId
+    ? recipients.find((r) => r.id === activeRecipientId)
+    : undefined;
 
   const remainingDailyP2p = wallet
     ? Math.max(
@@ -227,6 +234,7 @@ export function useSendMoney(): UseSendMoneyReturn {
 
   const handleReset = () => {
     setStep("form");
+    setRecipientId("");
     setAmountInput("");
     setNote("");
     setPin("");
@@ -256,6 +264,7 @@ export function useSendMoney(): UseSendMoneyReturn {
     isSubmitting,
     isLoading: isLoading || recipientsQuery.isLoading,
     isError,
+    recipientsError,
     resultTxn,
     visibleStepCount,
     replayMessage,

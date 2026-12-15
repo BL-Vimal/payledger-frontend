@@ -1,4 +1,5 @@
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { SearchInput } from "./SearchInput";
 import {
   formatInr,
   type MerchantPayee,
@@ -53,9 +54,20 @@ export interface MerchantQrGridProps {
 }
 
 export function MerchantQrGrid({ merchants, onSelect }: MerchantQrGridProps) {
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredMerchants = normalizedQuery
+    ? merchants.filter((m) =>
+        [m.name, m.category, m.id, m.walletId].some((field) =>
+          field?.toLowerCase().includes(normalizedQuery)
+        )
+      )
+    : merchants;
+
   return (
     <>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="m-0 text-xl font-bold tracking-tight">
             Pay a merchant
@@ -65,29 +77,62 @@ export function MerchantQrGrid({ merchants, onSelect }: MerchantQrGridProps) {
             prototype, tap one.
           </p>
         </div>
+
+        <SearchInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="Search merchants by name or category…"
+          ariaLabel="Search merchants"
+          className="w-full sm:w-72"
+        />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {merchants.map((merchant) => (
-          <button
-            key={merchant.id}
-            type="button"
-            onClick={() => onSelect(merchant)}
-            className="flex flex-col items-center gap-2 rounded-[10px] border p-4 text-center cursor-pointer transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
-            style={{
-              backgroundColor: "var(--surface)",
-              borderColor: "var(--line)",
-              color: "var(--ink)",
-            }}
-          >
-            <MerchantQrSvg seed={merchant.qrPayload} />
-            <b className="text-sm font-semibold">{merchant.name}</b>
-            <span className="text-xs" style={{ color: "var(--ink-2)" }}>
-              {merchant.category}
-            </span>
-          </button>
-        ))}
-      </div>
+      {filteredMerchants.length === 0 ? (
+        <div
+          className="rounded-[10px] border p-6 text-center text-xs"
+          style={{
+            backgroundColor: "var(--surface)",
+            borderColor: "var(--line)",
+            color: "var(--ink-2)",
+          }}
+        >
+          <p className="m-0">
+            No merchants matching &ldquo;{searchQuery.trim()}&rdquo;.
+          </p>
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="mt-2 font-semibold underline cursor-pointer"
+              style={{ color: "var(--primary)" }}
+            >
+              Clear search
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredMerchants.map((merchant) => (
+            <button
+              key={merchant.id}
+              type="button"
+              onClick={() => onSelect(merchant)}
+              className="flex flex-col items-center gap-2 rounded-[10px] border p-4 text-center cursor-pointer transition hover:border-[var(--primary)] hover:bg-[var(--primary-soft)]"
+              style={{
+                backgroundColor: "var(--surface)",
+                borderColor: "var(--line)",
+                color: "var(--ink)",
+              }}
+            >
+              <MerchantQrSvg seed={merchant.qrPayload} />
+              <b className="text-sm font-semibold">{merchant.name}</b>
+              <span className="text-xs" style={{ color: "var(--ink-2)" }}>
+                {merchant.category}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
 }
