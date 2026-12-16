@@ -257,6 +257,12 @@ export interface ContactVerificationState {
   emailVerified: boolean;
   mobileVerifiedAt?: string | null;
   emailVerifiedAt?: string | null;
+  mobileChangesUsed?: number;
+  emailChangesUsed?: number;
+  mobileChangesRemaining?: number;
+  emailChangesRemaining?: number;
+  maskedMobile?: string | null;
+  email?: string | null;
 }
 
 export interface SendOtpResult {

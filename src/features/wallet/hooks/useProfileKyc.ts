@@ -360,7 +360,12 @@ export function useProfileKyc(): UseProfileKycReturn {
     setSuccessMsg(
       channel === "MOBILE" ? "Phone number updated." : "Email updated."
     );
-    void queryClient.invalidateQueries({ queryKey: WALLET_QUERY_KEYS.all });
+    void Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["wallet", "verification", userId],
+      }),
+      queryClient.invalidateQueries({ queryKey: WALLET_QUERY_KEYS.all }),
+    ]);
   };
 
   const refreshProfile = async () => {

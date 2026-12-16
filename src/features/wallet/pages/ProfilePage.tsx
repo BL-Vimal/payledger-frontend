@@ -590,10 +590,15 @@ function ProfilePage() {
   const isContactVerified = mobileVerified && emailVerified;
 
   const displayMaskedMobile =
-    contactChangeState.maskedMobile || wallet.maskedMobile;
-  const displayEmail = contactChangeState.email || user?.email || "—";
-  const mobileChangesUsed = contactChangeState.mobileChangesUsed;
-  const emailChangesUsed = contactChangeState.emailChangesUsed;
+    verification?.maskedMobile ||
+    contactChangeState.maskedMobile ||
+    wallet.maskedMobile;
+  const displayEmail =
+    verification?.email || contactChangeState.email || user?.email || "—";
+  const mobileChangesUsed =
+    verification?.mobileChangesUsed ?? contactChangeState.mobileChangesUsed;
+  const emailChangesUsed =
+    verification?.emailChangesUsed ?? contactChangeState.emailChangesUsed;
   const mobileChangesLeft = Math.max(
     0,
     MAX_CONTACT_CHANGE_ATTEMPTS - mobileChangesUsed

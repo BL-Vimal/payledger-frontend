@@ -743,6 +743,108 @@ function validateNewContactValue(
   };
 }
 
+function throwEmailOtpBackendError(
+  error: unknown,
+  action: "send" | "verify"
+): never {
+  if (axios.isAxiosError(error) && !error.response) {
+    throw {
+      message: `Backend server is unavailable. Email OTP can only be ${action === "send" ? "sent" : "verified"} from the backend.`,
+      statusCode: 503,
+    };
+  }
+  throw handleApiError(error);
+}
+
+function buildContactChangePayload(
+  channel: ContactVerificationChannel,
+  cleanValue: string,
+  otp?: string
+): Record<string, string> {
+  return {
+    channel,
+    newValue: cleanValue,
+    target: cleanValue,
+    ...(channel === "EMAIL"
+      ? { email: cleanValue, newEmail: cleanValue }
+      : { mobile: cleanValue, newMobile: cleanValue }),
+    ...(otp ? { otp } : {}),
+  };
+}
+
+function normalizeContactVerificationState(
+  raw: unknown
+): ContactVerificationState {
+  const data =
+    typeof raw === "object" && raw !== null
+      ? (raw as Record<string, unknown>)
+      : {};
+
+  const parseNum = (...keys: string[]): number | undefined => {
+    for (const k of keys) {
+      const val = data[k];
+      if (typeof val === "number" && Number.isFinite(val)) {
+        return val;
+      }
+    }
+    return undefined;
+  };
+
+  const mobileRem = parseNum("mobileChangesRemaining", "mobileChangesLeft");
+  const emailRem = parseNum("emailChangesRemaining", "emailChangesLeft");
+  const mobileUsedRaw = parseNum(
+    "mobileChangesUsed",
+    "mobileChangesCount",
+    "mobileChangeCount",
+    "phoneChangesUsed",
+    "phoneChangeCount"
+  );
+  const emailUsedRaw = parseNum(
+    "emailChangesUsed",
+    "emailChangesCount",
+    "emailChangeCount"
+  );
+
+  const mobileChangesUsed =
+    mobileUsedRaw !== undefined
+      ? mobileUsedRaw
+      : mobileRem !== undefined
+        ? Math.max(0, MAX_CONTACT_CHANGE_ATTEMPTS - mobileRem)
+        : undefined;
+
+  const emailChangesUsed =
+    emailUsedRaw !== undefined
+      ? emailUsedRaw
+      : emailRem !== undefined
+        ? Math.max(0, MAX_CONTACT_CHANGE_ATTEMPTS - emailRem)
+        : undefined;
+
+  return {
+    mobileVerified: Boolean(data.mobileVerified),
+    emailVerified: Boolean(data.emailVerified),
+    mobileVerifiedAt:
+      typeof data.mobileVerifiedAt === "string" ? data.mobileVerifiedAt : null,
+    emailVerifiedAt:
+      typeof data.emailVerifiedAt === "string" ? data.emailVerifiedAt : null,
+    mobileChangesUsed,
+    emailChangesUsed,
+    mobileChangesRemaining: mobileRem,
+    emailChangesRemaining: emailRem,
+    maskedMobile:
+      typeof data.maskedMobile === "string"
+        ? data.maskedMobile
+        : typeof data.mobile === "string"
+          ? maskMobileNumber(data.mobile)
+          : null,
+    email:
+      typeof data.email === "string"
+        ? data.email
+        : typeof data.maskedEmail === "string"
+          ? data.maskedEmail
+          : null,
+  };
+}
+
 export async function sendProfileContactChangeOtp(
   channel: ContactVerificationChannel,
   newValue: string,
@@ -765,6 +867,41 @@ export async function sendProfileContactChangeOtp(
     newValue,
     currentValue
   );
+
+  if (channel === "EMAIL") {
+    try {
+      const response = await axiosInstance.post<SendOtpResult>(
+        "/wallet/verification/change/send-otp",
+        buildContactChangePayload("EMAIL", cleanValue)
+      );
+      return {
+        ...response.data,
+        channel: response.data?.channel || "EMAIL",
+        maskedTarget: response.data?.maskedTarget || maskedTarget,
+      };
+    } catch (error) {
+      throwEmailOtpBackendError(error, "send");
+    }
+  }
+
+  if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<SendOtpResult>(
+        "/wallet/verification/change/send-otp",
+        buildContactChangePayload("MOBILE", cleanValue)
+      );
+      return {
+        ...response.data,
+        channel: response.data?.channel || "MOBILE",
+        maskedTarget: response.data?.maskedTarget || maskedTarget,
+      };
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
+    }
+  }
+
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const expiresInSeconds = 300;
 
@@ -830,84 +967,119 @@ export async function verifyAndApplyProfileContactChange(
     newValue
   );
 
-  if (typeof window === "undefined") {
-    throw { message: "OTP verification unavailable offline.", statusCode: 400 };
-  }
+  let handledByBackend = false;
+  let backendNormalized: ContactVerificationState | null = null;
 
-  const rawChallenges = localStorage.getItem(getScopedContactChangeOtpKey());
-  let challenges: Record<
-    string,
-    { code: string; targetValue: string; expiresAt: number }
-  > = {};
-  if (rawChallenges) {
+  if (channel === "EMAIL") {
     try {
-      challenges = JSON.parse(rawChallenges) as typeof challenges;
-    } catch {
-      challenges = {};
+      const response = await axiosInstance.post<unknown>(
+        "/wallet/verification/change/verify-otp",
+        buildContactChangePayload("EMAIL", cleanValue, cleanOtp)
+      );
+      handledByBackend = true;
+      backendNormalized = normalizeContactVerificationState(response.data);
+    } catch (error) {
+      throwEmailOtpBackendError(error, "verify");
+    }
+  } else if (!USE_MOCK_DATA) {
+    try {
+      const response = await axiosInstance.post<unknown>(
+        "/wallet/verification/change/verify-otp",
+        buildContactChangePayload("MOBILE", cleanValue, cleanOtp)
+      );
+      handledByBackend = true;
+      backendNormalized = normalizeContactVerificationState(response.data);
+    } catch (error) {
+      if (!isOfflineNetworkError(error)) {
+        throw handleApiError(error);
+      }
     }
   }
 
-  const activeChallenge = challenges[channel];
-  if (!activeChallenge || activeChallenge.targetValue !== cleanValue) {
-    throw {
-      message: "No active OTP for this value. Click Get OTP first.",
-      statusCode: 400,
-    };
-  }
+  if (!handledByBackend) {
+    if (typeof window === "undefined") {
+      throw { message: "OTP verification unavailable offline.", statusCode: 400 };
+    }
 
-  if (Date.now() > activeChallenge.expiresAt) {
-    throw {
-      message: "OTP expired. Click Resend OTP to get a new code.",
-      statusCode: 400,
-    };
-  }
+    const rawChallenges = localStorage.getItem(getScopedContactChangeOtpKey());
+    let challenges: Record<
+      string,
+      { code: string; targetValue: string; expiresAt: number }
+    > = {};
+    if (rawChallenges) {
+      try {
+        challenges = JSON.parse(rawChallenges) as typeof challenges;
+      } catch {
+        challenges = {};
+      }
+    }
 
-  if (activeChallenge.code !== cleanOtp) {
-    throw {
-      message: "Incorrect OTP. Please check the 6-digit code and try again.",
-      statusCode: 400,
-    };
+    const activeChallenge = challenges[channel];
+    if (!activeChallenge || activeChallenge.targetValue !== cleanValue) {
+      throw {
+        message: "No active OTP for this value. Click Get OTP first.",
+        statusCode: 400,
+      };
+    }
+
+    if (Date.now() > activeChallenge.expiresAt) {
+      throw {
+        message: "OTP expired. Click Resend OTP to get a new code.",
+        statusCode: 400,
+      };
+    }
+
+    if (activeChallenge.code !== cleanOtp) {
+      throw {
+        message: "Incorrect OTP. Please check the 6-digit code and try again.",
+        statusCode: 400,
+      };
+    }
+
+    delete challenges[channel];
+    localStorage.setItem(
+      getScopedContactChangeOtpKey(),
+      JSON.stringify(challenges)
+    );
   }
 
   const nextState: ProfileContactChangeState =
     channel === "MOBILE"
       ? {
           ...state,
-          mobileChangesUsed: Math.min(
-            MAX_CONTACT_CHANGE_ATTEMPTS,
-            state.mobileChangesUsed + 1
-          ),
+          mobileChangesUsed:
+            backendNormalized?.mobileChangesUsed ??
+            Math.min(MAX_CONTACT_CHANGE_ATTEMPTS, state.mobileChangesUsed + 1),
           mobile: cleanValue,
-          maskedMobile: maskedTarget,
+          maskedMobile: backendNormalized?.maskedMobile || maskedTarget,
         }
       : {
           ...state,
-          emailChangesUsed: Math.min(
-            MAX_CONTACT_CHANGE_ATTEMPTS,
-            state.emailChangesUsed + 1
-          ),
-          email: cleanValue,
+          emailChangesUsed:
+            backendNormalized?.emailChangesUsed ??
+            Math.min(MAX_CONTACT_CHANGE_ATTEMPTS, state.emailChangesUsed + 1),
+          email: backendNormalized?.email || cleanValue,
         };
 
-  delete challenges[channel];
-  localStorage.setItem(
-    getScopedContactChangeOtpKey(),
-    JSON.stringify(challenges)
-  );
-  localStorage.setItem(getScopedContactChangeKey(), JSON.stringify(nextState));
+  if (typeof window !== "undefined") {
+    localStorage.setItem(getScopedContactChangeKey(), JSON.stringify(nextState));
 
-  if (channel === "MOBILE") {
-    const walletKey = getScopedWalletKey();
-    const rawWallet = localStorage.getItem(walletKey);
-    if (rawWallet) {
-      try {
-        const parsedWallet = JSON.parse(rawWallet) as WalletSummary;
-        localStorage.setItem(
-          walletKey,
-          JSON.stringify({ ...parsedWallet, maskedMobile: maskedTarget })
-        );
-      } catch {
-        // Ignore malformed wallet cache
+    if (channel === "MOBILE") {
+      const walletKey = getScopedWalletKey();
+      const rawWallet = localStorage.getItem(walletKey);
+      if (rawWallet) {
+        try {
+          const parsedWallet = JSON.parse(rawWallet) as WalletSummary;
+          localStorage.setItem(
+            walletKey,
+            JSON.stringify({
+              ...parsedWallet,
+              maskedMobile: nextState.maskedMobile || maskedTarget,
+            })
+          );
+        } catch {
+          // Ignore malformed wallet cache
+        }
       }
     }
   }
@@ -2950,10 +3122,8 @@ export function getStoredContactVerification(): ContactVerificationState {
 export async function fetchContactVerification(): Promise<ContactVerificationState> {
   if (!USE_MOCK_DATA) {
     try {
-      const response = await axiosInstance.get<ContactVerificationState>(
-        "/wallet/verification"
-      );
-      return response.data;
+      const response = await axiosInstance.get<unknown>("/wallet/verification");
+      return normalizeContactVerificationState(response.data);
     } catch (error) {
       if (!isOfflineNetworkError(error)) {
         throw handleApiError(error);
@@ -2962,16 +3132,6 @@ export async function fetchContactVerification(): Promise<ContactVerificationSta
   }
 
   return getStoredContactVerification();
-}
-
-function throwEmailOtpBackendError(error: unknown, action: "send" | "verify"): never {
-  if (axios.isAxiosError(error) && !error.response) {
-    throw {
-      message: `Backend server is unavailable. Email OTP can only be ${action === "send" ? "sent" : "verified"} from the backend.`,
-      statusCode: 503,
-    };
-  }
-  throw handleApiError(error);
 }
 
 export async function sendContactOtp(
