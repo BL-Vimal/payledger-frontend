@@ -790,19 +790,31 @@ function normalizeContactVerificationState(
     return undefined;
   };
 
-  const mobileRem = parseNum("mobileChangesRemaining", "mobileChangesLeft");
-  const emailRem = parseNum("emailChangesRemaining", "emailChangesLeft");
+  const mobileRem = parseNum(
+    "mobileChangesRemaining",
+    "mobileChangeRemaining",
+    "remainingMobileChanges",
+    "mobileChangesLeft"
+  );
+  const emailRem = parseNum(
+    "emailChangesRemaining",
+    "emailChangeRemaining",
+    "remainingEmailChanges",
+    "emailChangesLeft"
+  );
   const mobileUsedRaw = parseNum(
     "mobileChangesUsed",
     "mobileChangesCount",
     "mobileChangeCount",
+    "mobileUpdateCount",
     "phoneChangesUsed",
     "phoneChangeCount"
   );
   const emailUsedRaw = parseNum(
     "emailChangesUsed",
     "emailChangesCount",
-    "emailChangeCount"
+    "emailChangeCount",
+    "emailUpdateCount"
   );
 
   const mobileChangesUsed =
@@ -884,24 +896,7 @@ export async function sendProfileContactChangeOtp(
     }
   }
 
-  if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.post<SendOtpResult>(
-        "/wallet/verification/change/send-otp",
-        buildContactChangePayload("MOBILE", cleanValue)
-      );
-      return {
-        ...response.data,
-        channel: response.data?.channel || "MOBILE",
-        maskedTarget: response.data?.maskedTarget || maskedTarget,
-      };
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
-    }
-  }
-
+  // Phone number change OTP is generated strictly on the frontend side
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const expiresInSeconds = 300;
 
@@ -980,19 +975,6 @@ export async function verifyAndApplyProfileContactChange(
       backendNormalized = normalizeContactVerificationState(response.data);
     } catch (error) {
       throwEmailOtpBackendError(error, "verify");
-    }
-  } else if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.post<unknown>(
-        "/wallet/verification/change/verify-otp",
-        buildContactChangePayload("MOBILE", cleanValue, cleanOtp)
-      );
-      handledByBackend = true;
-      backendNormalized = normalizeContactVerificationState(response.data);
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
     }
   }
 

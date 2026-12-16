@@ -590,15 +590,25 @@ function ProfilePage() {
   const isContactVerified = mobileVerified && emailVerified;
 
   const displayMaskedMobile =
-    verification?.maskedMobile ||
     contactChangeState.maskedMobile ||
+    verification?.maskedMobile ||
     wallet.maskedMobile;
   const displayEmail =
     verification?.email || contactChangeState.email || user?.email || "—";
-  const mobileChangesUsed =
-    verification?.mobileChangesUsed ?? contactChangeState.mobileChangesUsed;
-  const emailChangesUsed =
-    verification?.emailChangesUsed ?? contactChangeState.emailChangesUsed;
+  const mobileChangesUsed = Math.min(
+    MAX_CONTACT_CHANGE_ATTEMPTS,
+    Math.max(
+      verification?.mobileChangesUsed ?? 0,
+      contactChangeState.mobileChangesUsed
+    )
+  );
+  const emailChangesUsed = Math.min(
+    MAX_CONTACT_CHANGE_ATTEMPTS,
+    Math.max(
+      verification?.emailChangesUsed ?? 0,
+      contactChangeState.emailChangesUsed
+    )
+  );
   const mobileChangesLeft = Math.max(
     0,
     MAX_CONTACT_CHANGE_ATTEMPTS - mobileChangesUsed
@@ -710,7 +720,7 @@ function ProfilePage() {
                           : "var(--primary)",
                     }}
                   >
-                    {mobileChangesLeft === 0 ? "Limit 3/3" : "Change"}
+                    {mobileChangesLeft === 0 ? "Change (0 left)" : "Change"}
                   </button>
                 </span>
               }
@@ -745,7 +755,7 @@ function ProfilePage() {
                           : "var(--primary)",
                     }}
                   >
-                    {emailChangesLeft === 0 ? "Limit 3/3" : "Change"}
+                    {emailChangesLeft === 0 ? "Change (0 left)" : "Change"}
                   </button>
                 </span>
               }
