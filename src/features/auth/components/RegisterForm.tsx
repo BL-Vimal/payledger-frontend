@@ -45,13 +45,13 @@ const ROLE_OPTIONS: {
 
 /* ---------- Validation rules ---------- */
 const NAME_REGEX = /^[A-Z][a-zA-Z ]*$/; // must start with a capital letter
-const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@gmail\.com$/i; // must end with @gmail.com
+const EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.com$/i; // must have @ and end with .com
 const MOBILE_REGEX = /^[6-9]\d{9}$/; // 10 digits, starts with 6, 7, 8 or 9
 const PASSWORD_REGEX =
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,128}$/;
 
 const NAME_MSG = "Must start with a capital letter (letters only)";
-const EMAIL_MSG = "Email must end with @gmail.com (e.g. email@gmail.com)";
+const EMAIL_MSG = "Enter a valid email containing @ and ending with .com (e.g. name@example.com)";
 const MOBILE_MSG = "Must be 10 digits and start with 6, 7, 8 or 9";
 const PASSWORD_MSG =
   "Min 8 characters with uppercase, lowercase, number and special character";
