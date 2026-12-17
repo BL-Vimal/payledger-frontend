@@ -1,11 +1,8 @@
-import { useMemo } from "react";
+import Loader from "../../../shared/components/Loader/Loader";
 import DataTable from "../components/DataTable";
-import {
-  buildOpsTxnColumns,
-  mapTxnToOpsRow,
-} from "../components/opsTxnColumns";
+import { buildOpsTxnColumns } from "../components/opsTxnColumns";
 import { useOperations } from "../context/OperationsContext";
-import { accName, TXNS } from "../data/mockLedgerEngine";
+import { useOpsTransactions } from "../hooks/useOpsTransactions";
 
 function OpsTransactionsPage() {
   const {
@@ -16,26 +13,14 @@ function OpsTransactionsPage() {
     openJournalModal,
   } = useOperations();
 
-  const rows = useMemo(() => {
-    void version;
-    const q = txnFilters.q.trim().toLowerCase();
-    return TXNS.filter((t) => {
-      if (txnFilters.type && t.type !== txnFilters.type) return false;
-      if (txnFilters.status && t.status !== txnFilters.status) return false;
-      if (q) {
-        const hay = [
-          t.id,
-          t.journal || "",
-          accName(t.fromAcc),
-          accName(t.toAcc),
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    }).map(mapTxnToOpsRow);
-  }, [txnFilters, version]);
+  const {
+    allTransactions,
+    transactions: rows,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useOpsTransactions(txnFilters, version);
 
   const columns = buildOpsTxnColumns(openJournalModal);
 
@@ -44,9 +29,38 @@ function OpsTransactionsPage() {
       <div className="ops-ph">
         <div>
           <h2>Transactions</h2>
-          <p className="ops-sub">{TXNS.length} in the last 14 days</p>
+          <p className="ops-sub">
+            {isLoading
+              ? "Loading transactions…"
+              : isError
+                ? "Could not load transactions"
+                : `${allTransactions.length} transactions`}
+          </p>
         </div>
       </div>
+
+      {isError && (
+        <div
+          role="alert"
+          className="ops-notice"
+          style={{
+            marginBottom: "12px",
+            borderColor: "var(--bad)",
+            color: "var(--bad)",
+          }}
+        >
+          <p>
+            {error?.message || "Could not load transactions."}{" "}
+            <button
+              type="button"
+              className="ops-link"
+              onClick={() => void refetch()}
+            >
+              Retry
+            </button>
+          </p>
+        </div>
+      )}
 
       <div className="ops-bar">
         <label className="ops-fld">
@@ -95,15 +109,22 @@ function OpsTransactionsPage() {
         </label>
       </div>
 
-      <DataTable
-        columns={columns}
-        rows={rows}
-        paged
-        defaultPageSize={25}
-        defaultSortKey="at"
-        defaultSortAsc={true}
-        onRowClick={(r) => openTxnModal(r.id)}
-      />
+      {isLoading ? (
+        <div className="py-10">
+          <Loader />
+        </div>
+      ) : (
+        <DataTable
+          columns={columns}
+          rows={rows}
+          paged
+          defaultPageSize={25}
+          defaultSortKey="at"
+          defaultSortAsc={true}
+          emptyText="No transactions returned by the backend."
+          onRowClick={(r) => openTxnModal(r.id)}
+        />
+      )}
     </div>
   );
 }
