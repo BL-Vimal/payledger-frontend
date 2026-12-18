@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
-import { accName, REASON, TMAP } from "../data/mockLedgerEngine";
+import { useQueryClient } from "@tanstack/react-query";
+import { OPS_TRANSACTIONS_QUERY_KEYS } from "../hooks/useOpsTransactions";
 import type { SagaStepItem } from "../types/operations.types";
 import { inr, when } from "../utils/formatters";
 import { JournalBreakdownTable } from "./JournalModal";
+import type { OpsTxnRow } from "./opsTxnColumns";
 import { StatusPill } from "./StatusPill";
 
 export function SagaStepList({ steps }: { steps: SagaStepItem[] }) {
@@ -38,18 +40,56 @@ export function TransactionModal({
   onClose: () => void;
 }) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const t = TMAP[txnId];
+  const queryClient = useQueryClient();
+
+  const cachedLists = queryClient.getQueriesData<OpsTxnRow[]>({
+    queryKey: OPS_TRANSACTIONS_QUERY_KEYS.all,
+  });
+  let t: OpsTxnRow | undefined;
+  for (const [, list] of cachedLists) {
+    const match = list?.find((item) => item.id === txnId);
+    if (match) {
+      t = match;
+      break;
+    }
+  }
 
   useEffect(() => {
     closeBtnRef.current?.focus();
   }, [txnId]);
 
-  if (!t) return null;
-
-  const parties =
-    t.type === "Top-up"
-      ? `Razorpay test mode → ${accName(t.toAcc)}`
-      : `${accName(t.fromAcc)} → ${accName(t.toAcc)}`;
+  if (!t) {
+    return (
+      <div
+        className="ops-sheet"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div
+          className="ops-sheet-in"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ops-txn-sheet-title"
+        >
+          <h3 id="ops-txn-sheet-title">{txnId}</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            Transaction details are not available.
+          </p>
+          <div>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              className="ops-btn"
+              onClick={onClose}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -70,67 +110,28 @@ export function TransactionModal({
 
         <div className="ops-row" style={{ marginBottom: "4px" }}>
           <StatusPill status={t.status} />
-          {t.reason && (
-            <span className="ops-st-bad">
-              {REASON[t.reason] || t.reason}
-            </span>
-          )}
+          {t.reason && <span className="ops-st-bad">{t.reason}</span>}
         </div>
 
         <dl className="ops-sum">
           <dt>Parties</dt>
-          <dd>{parties}</dd>
+          <dd>
+            {t.from} → {t.to}
+          </dd>
 
           <dt>When</dt>
           <dd>{when(t.at)}</dd>
 
-          {t.fee > 0 && (
-            <>
-              <dt>
-                {t.type === "Settlement"
-                  ? "Gateway fee"
-                  : "Merchant fee (MDR)"}
-              </dt>
-              <dd>{inr(t.fee)}</dd>
-            </>
-          )}
-
-          {t.note && (
-            <>
-              <dt>Note</dt>
-              <dd>{t.note}</dd>
-            </>
-          )}
-
           <dt>Transaction id</dt>
           <dd className="mono">{t.id}</dd>
 
-          <dt>Idempotency key</dt>
-          <dd className="mono small" style={{ overflowWrap: "anywhere" }}>
-            {t.key}
-          </dd>
-
-          {t.gw && (
+          {t.journal && (
             <>
-              <dt>Gateway payment</dt>
-              <dd className="mono">{t.gw.pay}</dd>
-            </>
-          )}
-
-          {t.score != null && (
-            <>
-              <dt>Fraud score</dt>
-              <dd>{t.score}</dd>
+              <dt>Journal id</dt>
+              <dd className="mono">{t.journal}</dd>
             </>
           )}
         </dl>
-
-        {t.steps.length > 0 && (
-          <div>
-            <h4 style={{ margin: "6px 0 10px", fontWeight: 600 }}>Steps</h4>
-            <SagaStepList steps={t.steps} />
-          </div>
-        )}
 
         <div>
           <h4 style={{ margin: "12px 0 8px", fontWeight: 600 }}>Journal</h4>

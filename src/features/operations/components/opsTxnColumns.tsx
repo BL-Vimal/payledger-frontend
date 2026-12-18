@@ -1,8 +1,19 @@
 import type { DataTableColumn } from "../components/DataTable";
 import { StatusPill } from "../components/StatusPill";
-import { accName, REASON } from "../data/mockLedgerEngine";
-import type { OpsTransaction } from "../types/operations.types";
 import { inr, when } from "../utils/formatters";
+
+const FAILURE_REASON_LABELS: Record<string, string> = {
+  KYC_REQUIRED: "Full KYC needed to send money",
+  INSUFFICIENT_FUNDS: "Insufficient balance",
+  LIMIT_EXCEEDED: "Daily limit exceeded",
+  DAILY_LIMIT_EXCEEDED: "Daily limit exceeded",
+  RECEIVER_CAP_EXCEEDED: "Receiver's Basic tier cap reached",
+  RECEIVER_INACTIVE: "Receiver wallet unavailable",
+  FRAUD_BLOCKED: "Blocked by fraud rules",
+  FRAUD_REJECTED: "Rejected during fraud review",
+  ACCOUNT_FROZEN: "Account frozen",
+  INVALID_PIN: "Incorrect App PIN",
+};
 
 export interface OpsTxnRow {
   id: string;
@@ -14,20 +25,6 @@ export interface OpsTxnRow {
   status: string;
   reason: string | null;
   journal?: string;
-}
-
-export function mapTxnToOpsRow(t: OpsTransaction): OpsTxnRow {
-  return {
-    id: t.id,
-    at: t.at,
-    type: t.type,
-    from: t.type === "Top-up" ? "Gateway" : accName(t.fromAcc),
-    to: accName(t.toAcc),
-    amount: t.amount,
-    status: t.status,
-    reason: t.reason,
-    journal: t.journal,
-  };
 }
 
 export function buildOpsTxnColumns(
@@ -66,7 +63,9 @@ export function buildOpsTxnColumns(
         <>
           <StatusPill status={r.status} />
           {r.reason && (
-            <div className="muted small">{REASON[r.reason] || r.reason}</div>
+            <div className="muted small">
+              {FAILURE_REASON_LABELS[r.reason] || r.reason}
+            </div>
           )}
         </>
       ),

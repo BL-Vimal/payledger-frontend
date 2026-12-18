@@ -8,14 +8,7 @@ import {
   OpsNavIcon,
   type OpsNavKey,
 } from "../../features/operations/components/OperationsIcons";
-import { useOperations } from "../../features/operations/context/OperationsContext";
 import OperationsProvider from "../../features/operations/context/OperationsProvider";
-import {
-  ADJS,
-  CASES,
-  KYCS,
-  RECON,
-} from "../../features/operations/data/mockLedgerEngine";
 import "../../features/operations/styles/operations.css";
 
 interface OpsNavItem {
@@ -52,23 +45,13 @@ function OperationsLayoutShell() {
   const { theme, setTheme } = useTheme();
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  // Read version so badge counts reactively update on every ops decision
-  const { version } = useOperations();
-  void version;
 
   const handleLogout = () => {
     logout();
     navigate(ROUTES.AUTH.LOGIN, { replace: true });
   };
 
-  const counts: Partial<Record<OpsNavKey, number>> = {
-    "ops-fraud": CASES.filter((c) => c.status === "Open").length,
-    "ops-kyc": KYCS.filter(
-      (k) => k.status === "Submitted" || k.status === "Recommended"
-    ).length,
-    "ops-recon": RECON.exceptions.filter((e) => e.status === "Open").length,
-    "ops-adjust": ADJS.filter((a) => a.status === "Pending").length,
-  };
+  const counts: Partial<Record<OpsNavKey, number>> = {};
 
   return (
     <div
@@ -137,7 +120,7 @@ function OperationsLayoutShell() {
               className="block text-[11.5px] whitespace-nowrap"
               style={{ color: "var(--ink-3)" }}
             >
-              Operations console · test mode
+              Operations console
             </small>
           </div>
         </div>
@@ -291,8 +274,7 @@ function OperationsLayoutShell() {
             className="mx-3 mt-[18px] mb-0 text-[11px] leading-relaxed"
             style={{ color: "var(--ink-3)" }}
           >
-            Prototype with fictional users. Test-mode money only; every balance
-            is computed from a real double-entry ledger in this page.
+            Operations console connected to live backend services.
           </p>
         </nav>
 

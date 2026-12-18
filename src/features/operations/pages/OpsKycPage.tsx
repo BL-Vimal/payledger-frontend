@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Loader from "../../../shared/components/Loader/Loader";
 import type { ApiError } from "../../../shared/types/api";
 import { useAuth } from "../../auth/hooks/useAuth";
 import {
@@ -15,15 +16,6 @@ import {
 import DataTable, { type DataTableColumn } from "../components/DataTable";
 import { StatusPill } from "../components/StatusPill";
 import { useOperations } from "../context/OperationsContext";
-import {
-  decideKyc,
-  KYCS,
-  ME,
-  recommendKyc,
-  staffName,
-  UMAP,
-} from "../data/mockLedgerEngine";
-import { ago, mask } from "../utils/formatters";
 
 interface KycRow {
   id: string;
@@ -34,7 +26,6 @@ interface KycRow {
   sortAt: number;
   maker: string;
   rec: string;
-  isCustomerSubmission: boolean;
 }
 
 const COLUMNS: DataTableColumn<KycRow>[] = [
@@ -44,17 +35,6 @@ const COLUMNS: DataTableColumn<KycRow>[] = [
     render: (r) => (
       <>
         <b>{r.name}</b>
-        {r.isCustomerSubmission && (
-          <span
-            className="ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold"
-            style={{
-              backgroundColor: "var(--primary-soft)",
-              color: "var(--primary)",
-            }}
-          >
-            Customer
-          </span>
-        )}
         <div className="muted small mono">{r.mobile}</div>
       </>
     ),
@@ -132,7 +112,7 @@ function OpsKycPage() {
   const customerQueue: CustomerKycQueueItem[] =
     kycQueueQuery.data ?? getCustomerKycQueue();
 
-  const customerRows: KycRow[] = customerQueue.map((item) => ({
+  const rows: KycRow[] = customerQueue.map((item) => ({
     id: item.id,
     name: item.customerName,
     mobile: item.maskedMobile,
@@ -141,36 +121,11 @@ function OpsKycPage() {
     sortAt: -new Date(item.submittedAt).getTime(),
     maker: item.decidedByName || "Customer",
     rec: item.decidedByName ? `By ${item.decidedByName}` : "Pending review",
-    isCustomerSubmission: true,
   }));
-
-  const mockRows: KycRow[] = KYCS.map((k) => {
-    const u = UMAP[k.user];
-    return {
-      id: k.id,
-      name: u.name,
-      mobile: mask(u.mobile),
-      status: k.status,
-      waitingLabel: ago(k.at),
-      sortAt: k.at,
-      maker: k.maker ? staffName(k.maker) : "",
-      rec: k.rec || "",
-      isCustomerSubmission: false,
-    };
-  });
-
-  const rows: KycRow[] = [...customerRows, ...mockRows];
 
   const openCustomerKyc = selectedKycId
     ? customerQueue.find((q) => q.id === selectedKycId) || null
     : null;
-
-  const openKyc =
-    !openCustomerKyc && selectedKycId
-      ? KYCS.find((k) => k.id === selectedKycId) || null
-      : null;
-  const openUser = openKyc ? UMAP[openKyc.user] : null;
-  const isMine = openKyc ? openKyc.maker === ME.id : false;
 
   const handleCustomerDecision = (decision: "Approved" | "Rejected") => {
     if (!openCustomerKyc || decideMutation.isPending) return;
@@ -193,17 +148,47 @@ function OpsKycPage() {
         </div>
       </div>
 
+      {kycQueueQuery.isError && (
+        <div
+          role="alert"
+          className="ops-notice"
+          style={{
+            marginBottom: "12px",
+            borderColor: "var(--bad)",
+            color: "var(--bad)",
+          }}
+        >
+          <p>
+            {kycQueueQuery.error?.message || "Could not load KYC queue."}{" "}
+            <button
+              type="button"
+              className="ops-link"
+              onClick={() => void kycQueueQuery.refetch()}
+            >
+              Retry
+            </button>
+          </p>
+        </div>
+      )}
+
       <div className="ops-grid ops-g21">
         <div>
-          <DataTable
-            columns={COLUMNS}
-            rows={rows}
-            selectedRowId={selectedKycId}
-            onRowClick={(r) => {
-              setDecisionNote("");
-              setSelectedKycId(r.id);
-            }}
-          />
+          {kycQueueQuery.isLoading ? (
+            <div className="py-10">
+              <Loader />
+            </div>
+          ) : (
+            <DataTable
+              columns={COLUMNS}
+              rows={rows}
+              selectedRowId={selectedKycId}
+              emptyText="No KYC submissions returned by the backend."
+              onRowClick={(r) => {
+                setDecisionNote("");
+                setSelectedKycId(r.id);
+              }}
+            />
+          )}
         </div>
 
         <div>
@@ -363,131 +348,6 @@ function OpsKycPage() {
                   </div>
                 </div>
               )}
-            </section>
-          ) : openKyc && openUser ? (
-            <section className="ops-card">
-              <div className="ops-card-h">
-                <h3>
-                  {openUser.name} · {openKyc.id}
-                </h3>
-              </div>
-
-              <div className="ops-row" style={{ marginBottom: "10px" }}>
-                <StatusPill status={openKyc.status} />
-                <span className="muted small">
-                  submitted {ago(openKyc.at)}
-                </span>
-              </div>
-
-              <div className="ops-tw">
-                <table className="ops-jt">
-                  <thead>
-                    <tr>
-                      <th>Document</th>
-                      <th>Shown to ops (masked)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {openKyc.docs.map(([docType, maskedVal]) => (
-                      <tr key={docType}>
-                        <td>{docType}</td>
-                        <td className="mono">{maskedVal}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {openKyc.maker && (
-                <p style={{ margin: "12px 0 0" }}>
-                  <b>Maker:</b> {staffName(openKyc.maker)} recommends{" "}
-                  <b>{openKyc.rec}</b>. “{openKyc.makerNote}”
-                </p>
-              )}
-
-              {openKyc.status === "Submitted" && (
-                <div className="ops-row" style={{ marginTop: "12px" }}>
-                  <b>Step 1 · maker review</b>
-                  <span className="ops-sp" />
-                  <button
-                    type="button"
-                    className="ops-btn sm o"
-                    onClick={() => {
-                      const msg = recommendKyc(openKyc.id, "Approve");
-                      showToast(msg);
-                      bumpVersion();
-                    }}
-                  >
-                    Recommend approve
-                  </button>
-                  <button
-                    type="button"
-                    className="ops-btn sm d"
-                    onClick={() => {
-                      const msg = recommendKyc(openKyc.id, "Reject");
-                      showToast(msg);
-                      bumpVersion();
-                    }}
-                  >
-                    Recommend reject
-                  </button>
-                </div>
-              )}
-
-              {openKyc.status === "Recommended" &&
-                (isMine ? (
-                  <div
-                    className="ops-notice wn"
-                    style={{ margin: "12px 0 0" }}
-                  >
-                    <p>
-                      You made the recommendation, so a different supervisor must
-                      decide (maker-checker rule).
-                    </p>
-                  </div>
-                ) : (
-                  <div className="ops-row" style={{ marginTop: "12px" }}>
-                    <b>Step 2 · checker decision</b>
-                    <span className="ops-sp" />
-                    <button
-                      type="button"
-                      className="ops-btn sm"
-                      onClick={() => {
-                        const msg = decideKyc(openKyc.id, "Approved");
-                        showToast(msg);
-                        bumpVersion();
-                      }}
-                    >
-                      Approve KYC
-                    </button>
-                    <button
-                      type="button"
-                      className="ops-btn sm d"
-                      onClick={() => {
-                        const msg = decideKyc(openKyc.id, "Rejected");
-                        showToast(msg);
-                        bumpVersion();
-                      }}
-                    >
-                      Reject
-                    </button>
-                  </div>
-                ))}
-
-              {(openKyc.status === "Approved" ||
-                openKyc.status === "Rejected") && (
-                <p className="muted" style={{ margin: "12px 0 0" }}>
-                  Decided by {staffName(openKyc.checker)}.{" "}
-                  {openKyc.status === "Approved"
-                    ? "Tier upgraded to Full KYC."
-                    : ""}
-                </p>
-              )}
-
-              <p className="ops-card-f">
-                Full document images open only for supervisors, and every view
-                is audit-logged.
-              </p>
             </section>
           ) : (
             <section className="ops-card">

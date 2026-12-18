@@ -1,7 +1,6 @@
 import { useState } from "react";
 import DataTable, { type DataTableColumn } from "../components/DataTable";
 import { useOperations } from "../context/OperationsContext";
-import { ACC, JOURNALS } from "../data/mockLedgerEngine";
 import type { AccountType, NormalBalance } from "../types/operations.types";
 import { inr, sum } from "../utils/formatters";
 
@@ -16,44 +15,12 @@ interface TrialBalanceRow {
 }
 
 function OpsLedgerPage() {
-  const { version, openJournalModal } = useOperations();
+  const { openJournalModal } = useOperations();
   const [journalQuery, setJournalQuery] = useState("");
-  void version;
 
-  const grouped: TrialBalanceRow[] = [
-    ...ACC.filter(
-      (a) => a.type !== "USER_WALLET" && a.type !== "MERCHANT"
-    ).map((a) => ({
-      id: a.id,
-      name: a.name,
-      code: a.code,
-      type: a.type,
-      normal: a.normal,
-      dr: a.dr,
-      cr: a.cr,
-    })),
-    ...(
-      [
-        ["USER_WALLET", "User wallets"],
-        ["MERCHANT", "Merchant accounts"],
-      ] as const
-    ).map(([ty, label]) => {
-      const accs = ACC.filter((a) => a.type === ty);
-      return {
-        id: ty,
-        name: `${label} (${accs.length} accounts)`,
-        code: ty === "USER_WALLET" ? "21xx" : "22xx",
-        type: ty,
-        normal: "CR" as const,
-        dr: sum(accs.map((a) => a.dr)),
-        cr: sum(accs.map((a) => a.cr)),
-      };
-    }),
-  ];
-
+  const grouped: TrialBalanceRow[] = [];
   const totalDr = sum(grouped.map((g) => g.dr));
   const totalCr = sum(grouped.map((g) => g.cr));
-  const totalPostings = sum(JOURNALS.map((j) => j.lines.length));
 
   const netLabel = (g: TrialBalanceRow) => {
     const v = g.dr - g.cr;
@@ -119,16 +86,13 @@ function OpsLedgerPage() {
     </tr>
   );
 
-  const latestJournals = JOURNALS.slice(-5).reverse();
-
   return (
     <div>
       <div className="ops-ph">
         <div>
           <h2>Ledger</h2>
           <p className="ops-sub">
-            {JOURNALS.length.toLocaleString("en-IN")} journals ·{" "}
-            {totalPostings.toLocaleString("en-IN")} postings · all immutable
+            No trial balance data returned by the backend.
           </p>
         </div>
       </div>
@@ -146,7 +110,12 @@ function OpsLedgerPage() {
         <div className="ops-card-h">
           <h3>Trial balance</h3>
         </div>
-        <DataTable columns={columns} rows={grouped} totalsRow={totalsRow} />
+        <DataTable
+          columns={columns}
+          rows={grouped}
+          totalsRow={grouped.length > 0 ? totalsRow : undefined}
+          emptyText="No trial balance accounts returned by the backend."
+        />
       </section>
 
       <div style={{ height: "16px" }} />
@@ -168,7 +137,7 @@ function OpsLedgerPage() {
               type="search"
               value={journalQuery}
               onChange={(e) => setJournalQuery(e.target.value)}
-              placeholder="JE-200123"
+              placeholder="JE-200001"
               autoComplete="off"
             />
           </label>
@@ -180,22 +149,6 @@ function OpsLedgerPage() {
             Open
           </button>
         </form>
-
-        <p className="muted small" style={{ margin: "10px 0 0" }}>
-          Latest:{" "}
-          {latestJournals.map((j, idx) => (
-            <span key={j.id}>
-              {idx > 0 && " · "}
-              <button
-                type="button"
-                className="ops-link mono"
-                onClick={() => openJournalModal(j.id)}
-              >
-                {j.id}
-              </button>
-            </span>
-          ))}
-        </p>
       </section>
     </div>
   );

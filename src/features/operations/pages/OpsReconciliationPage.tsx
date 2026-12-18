@@ -1,27 +1,16 @@
 import DataTable, { type DataTableColumn } from "../components/DataTable";
 import { StatusPill } from "../components/StatusPill";
 import { useOperations } from "../context/OperationsContext";
-import {
-  bal,
-  CLEAR,
-  createAdjustmentFromRecon,
-  RECON,
-  resolveReconException,
-  runReconciliationAgain,
-} from "../data/mockLedgerEngine";
 import type { ReconException, ReconLine } from "../types/operations.types";
-import { ago, inr, pctOf } from "../utils/formatters";
+import { inr, pctOf } from "../utils/formatters";
 
 function OpsReconciliationPage() {
-  const { version, bumpVersion, showToast, openTxnModal } = useOperations();
-  void version;
+  const { openTxnModal } = useOperations();
 
-  const lines = RECON.lines;
-  const matchedCount = lines.filter((l) => l.match === "Matched").length;
-  const exceptions = RECON.exceptions;
-  const openExceptionsCount = exceptions.filter(
-    (e) => e.status === "Open"
-  ).length;
+  const lines: ReconLine[] = [];
+  const exceptions: ReconException[] = [];
+  const matchedCount = 0;
+  const openExceptionsCount = 0;
 
   const exceptionCols: DataTableColumn<ReconException>[] = [
     {
@@ -53,42 +42,6 @@ function OpsReconciliationPage() {
           {r.note && <div className="muted small">{r.note}</div>}
         </>
       ),
-    },
-    {
-      key: "action",
-      label: "",
-      nosort: true,
-      render: (r) => {
-        if (r.status !== "Open") return null;
-        if (r.type === "Missing in ledger") {
-          return (
-            <button
-              type="button"
-              className="ops-btn sm"
-              onClick={() => {
-                const msg = createAdjustmentFromRecon(r.id);
-                showToast(msg);
-                bumpVersion();
-              }}
-            >
-              Credit customer via adjustment
-            </button>
-          );
-        }
-        return (
-          <button
-            type="button"
-            className="ops-btn sm o"
-            onClick={() => {
-              const msg = resolveReconException(r.id);
-              showToast(msg);
-              bumpVersion();
-            }}
-          >
-            Mark resolved
-          </button>
-        );
-      },
     },
   ];
 
@@ -129,21 +82,8 @@ function OpsReconciliationPage() {
         <div>
           <h2>Reconciliation</h2>
           <p className="ops-sub">
-            Gateway settlement file for {RECON.day} · last run {ago(RECON.ran)}
+            No gateway settlement file loaded from the backend.
           </p>
-        </div>
-        <div className="ops-bar" style={{ margin: 0 }}>
-          <button
-            type="button"
-            className="ops-btn o"
-            onClick={() => {
-              const msg = runReconciliationAgain();
-              showToast(msg);
-              bumpVersion();
-            }}
-          >
-            Run reconciliation again
-          </button>
         </div>
       </div>
 
@@ -168,7 +108,7 @@ function OpsReconciliationPage() {
 
         <div className="ops-kpi">
           <span className="ops-kpi-l">Gateway clearing balance</span>
-          <b className="ops-kpi-v">{inr(bal(CLEAR))}</b>
+          <b className="ops-kpi-v">{inr(0)}</b>
           <span className="ops-kpi-s">today&apos;s top-ups, settle tomorrow</span>
         </div>
       </div>
@@ -179,7 +119,8 @@ function OpsReconciliationPage() {
         </div>
         <DataTable
           columns={exceptionCols}
-          rows={exceptions.map((e) => ({ ...e }))}
+          rows={exceptions}
+          emptyText="No exceptions returned by the backend."
         />
         <p className="ops-card-f">
           A fix that moves money goes through a manual adjustment, which needs a
@@ -197,6 +138,7 @@ function OpsReconciliationPage() {
           columns={lineCols}
           rows={lines}
           paged
+          emptyText="No settlement lines returned by the backend."
           onRowClick={(r) => {
             if (r.txn) openTxnModal(r.txn);
           }}

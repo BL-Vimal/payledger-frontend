@@ -2,18 +2,8 @@ import { useState } from "react";
 import DataTable, { type DataTableColumn } from "../components/DataTable";
 import { StatusPill } from "../components/StatusPill";
 import { useOperations } from "../context/OperationsContext";
-import {
-  accName,
-  ADJS,
-  approveAdjustment,
-  ME,
-  raiseAdjustment,
-  rejectAdjustment,
-  staffName,
-  USERS,
-} from "../data/mockLedgerEngine";
 import type { NormalBalance } from "../types/operations.types";
-import { inr, mask, rupeesToPaise } from "../utils/formatters";
+import { inr } from "../utils/formatters";
 
 interface AdjustmentRow {
   id: string;
@@ -26,30 +16,15 @@ interface AdjustmentRow {
   checker: string;
   status: string;
   journal?: string;
-  mine: boolean;
 }
 
 function OpsAdjustmentsPage() {
-  const { version, bumpVersion, showToast, openJournalModal } = useOperations();
-  const [userId, setUserId] = useState(USERS[0]?.id ?? "");
+  const { openJournalModal } = useOperations();
   const [dir, setDir] = useState<NormalBalance>("CR");
   const [amountStr, setAmountStr] = useState("");
   const [reason, setReason] = useState("");
-  void version;
 
-  const rows: AdjustmentRow[] = ADJS.map((a) => ({
-    id: a.id,
-    at: a.at,
-    acc: accName(a.acc),
-    dir: a.dir === "CR" ? "Credit" : "Debit",
-    amt: a.amt,
-    reason: a.reason,
-    maker: staffName(a.maker),
-    checker: a.checker ? staffName(a.checker) : "",
-    status: a.status,
-    journal: a.journal,
-    mine: a.maker === ME.id,
-  }));
+  const rows: AdjustmentRow[] = [];
 
   const columns: DataTableColumn<AdjustmentRow>[] = [
     {
@@ -99,62 +74,7 @@ function OpsAdjustmentsPage() {
         </>
       ),
     },
-    {
-      key: "action",
-      label: "",
-      nosort: true,
-      render: (r) => {
-        if (r.status !== "Pending") {
-          return r.checker ? (
-            <span className="muted small">by {r.checker}</span>
-          ) : null;
-        }
-        if (r.mine) {
-          return (
-            <span className="muted small">Waiting for another approver</span>
-          );
-        }
-        return (
-          <div className="ops-row">
-            <button
-              type="button"
-              className="ops-btn sm"
-              onClick={() => {
-                const msg = approveAdjustment(r.id);
-                showToast(msg);
-                bumpVersion();
-              }}
-            >
-              Approve
-            </button>
-            <button
-              type="button"
-              className="ops-btn sm d"
-              onClick={() => {
-                const msg = rejectAdjustment(r.id);
-                showToast(msg);
-                bumpVersion();
-              }}
-            >
-              Reject
-            </button>
-          </div>
-        );
-      },
-    },
   ];
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const amtPaise = rupeesToPaise(amountStr);
-    const msg = raiseAdjustment(userId, dir, amtPaise, reason);
-    showToast(msg);
-    if (amtPaise > 0 && reason.trim()) {
-      setAmountStr("");
-      setReason("");
-      bumpVersion();
-    }
-  };
 
   return (
     <div>
@@ -174,6 +94,7 @@ function OpsAdjustmentsPage() {
             rows={rows}
             defaultSortKey="at"
             defaultSortAsc={true}
+            emptyText="No adjustments returned by the backend."
           />
         </div>
 
@@ -183,7 +104,7 @@ function OpsAdjustmentsPage() {
           </div>
 
           <form
-            onSubmit={handleSubmit}
+            onSubmit={(e) => e.preventDefault()}
             className="ops-bar"
             style={{
               flexDirection: "column",
@@ -193,15 +114,8 @@ function OpsAdjustmentsPage() {
           >
             <label className="ops-fld">
               <span>Customer wallet</span>
-              <select
-                value={userId}
-                onChange={(e) => setUserId(e.target.value)}
-              >
-                {USERS.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} · {mask(u.mobile)}
-                  </option>
-                ))}
+              <select disabled value="">
+                <option value="">No customer wallets loaded from backend</option>
               </select>
             </label>
 
@@ -210,6 +124,7 @@ function OpsAdjustmentsPage() {
               <select
                 value={dir}
                 onChange={(e) => setDir(e.target.value as NormalBalance)}
+                disabled
               >
                 <option value="CR">Credit the customer</option>
                 <option value="DR">Debit the customer</option>
@@ -222,9 +137,9 @@ function OpsAdjustmentsPage() {
                 type="number"
                 min="1"
                 step="0.01"
-                required
                 value={amountStr}
                 onChange={(e) => setAmountStr(e.target.value)}
+                disabled
               />
             </label>
 
@@ -232,15 +147,16 @@ function OpsAdjustmentsPage() {
               <span>Reason (required)</span>
               <input
                 type="text"
-                required
                 placeholder="Ticket or exception reference and why"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
+                disabled
               />
             </label>
 
             <button
               type="submit"
+              disabled
               className="ops-btn"
               style={{ alignSelf: "flex-start" }}
             >
