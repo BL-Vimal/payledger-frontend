@@ -3102,10 +3102,16 @@ export function getStoredContactVerification(): ContactVerificationState {
 }
 
 export async function fetchContactVerification(): Promise<ContactVerificationState> {
+  const local = getStoredContactVerification();
   if (!USE_MOCK_DATA) {
     try {
       const response = await axiosInstance.get<unknown>("/wallet/verification");
-      return normalizeContactVerificationState(response.data);
+      const backend = normalizeContactVerificationState(response.data);
+      return {
+        ...backend,
+        mobileVerified: backend.mobileVerified || local.mobileVerified,
+        mobileVerifiedAt: backend.mobileVerifiedAt ?? local.mobileVerifiedAt,
+      };
     } catch (error) {
       if (!isOfflineNetworkError(error)) {
         throw handleApiError(error);
@@ -3113,7 +3119,7 @@ export async function fetchContactVerification(): Promise<ContactVerificationSta
     }
   }
 
-  return getStoredContactVerification();
+  return local;
 }
 
 export async function sendContactOtp(
@@ -3139,20 +3145,7 @@ export async function sendContactOtp(
     }
   }
 
-  if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.post<SendOtpResult>(
-        "/wallet/verification/send-otp",
-        { channel }
-      );
-      return response.data;
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
-    }
-  }
-
+  // Phone verification OTP is generated strictly on the frontend side
   const code = String(Math.floor(100000 + Math.random() * 900000));
   const expiresInSeconds = 300;
 
@@ -3205,20 +3198,6 @@ export async function verifyContactOtp(
       return response.data;
     } catch (error) {
       throwEmailOtpBackendError(error, "verify");
-    }
-  }
-
-  if (!USE_MOCK_DATA) {
-    try {
-      const response = await axiosInstance.post<ContactVerificationState>(
-        "/wallet/verification/verify-otp",
-        { channel, otp: cleanOtp }
-      );
-      return response.data;
-    } catch (error) {
-      if (!isOfflineNetworkError(error)) {
-        throw handleApiError(error);
-      }
     }
   }
 
