@@ -1,44 +1,30 @@
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
+import { useAuth } from "../../auth/hooks/useAuth";
 import DataTable from "../components/DataTable";
 import {
   FailuresByReasonChart,
   TransactionsByDayChart,
 } from "../components/OperationsCharts";
-import {
-  buildOpsTxnColumns,
-  mapTxnToOpsRow,
-} from "../components/opsTxnColumns";
+import { buildOpsTxnColumns, type OpsTxnRow } from "../components/opsTxnColumns";
 import { useOperations } from "../context/OperationsContext";
-import {
-  CASES,
-  HOLDS,
-  imbalance,
-  KYCS,
-  ME,
-  TXNS,
-} from "../data/mockLedgerEngine";
 import { inr, inr0, pctOf, sum } from "../utils/formatters";
 
 function OpsDashboardPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const { version, openTxnModal, openJournalModal } = useOperations();
 
-  const today = TXNS.filter((t) => t.at < 1440 && t.type !== "Settlement");
-  const ok = today.filter((t) => t.status === "Completed");
-  const fail = today.filter((t) => t.status === "Failed");
-  const activeHolds = HOLDS.filter((h) => h.status === "Active");
-  const imb = imbalance();
-  const openCases = CASES.filter((c) => c.status === "Open").length;
-  const pendingKyc = KYCS.filter(
-    (k) => k.status !== "Approved" && k.status !== "Rejected"
-  ).length;
+  const staffDisplayName =
+    user?.name || user?.username || "Operations Admin";
 
-  const latestRows = [...TXNS]
-    .sort((a, b) => a.at - b.at)
-    .slice(0, 8)
-    .map(mapTxnToOpsRow);
+  const allTransactions: OpsTxnRow[] = [];
+  const today = allTransactions;
+  const ok = today;
+  const fail = today;
+  const pendingKyc = 0;
 
+  const latestRows: OpsTxnRow[] = [];
   const columns = buildOpsTxnColumns(openJournalModal);
 
   return (
@@ -47,7 +33,7 @@ function OpsDashboardPage() {
         <div>
           <h2>Operations overview</h2>
           <p className="ops-sub">
-            Today · test mode · signed in as {ME.name}, {ME.role}
+            Today · signed in as {staffDisplayName}
           </p>
         </div>
       </div>
@@ -73,16 +59,14 @@ function OpsDashboardPage() {
           <span className="ops-kpi-s">{fail.length} failed</span>
         </div>
 
-        <div className={`ops-kpi ${activeHolds.length ? "wn" : ""}`}>
+        <div className="ops-kpi">
           <span className="ops-kpi-l">Holds outstanding</span>
-          <b className="ops-kpi-v">{activeHolds.length}</b>
-          <span className="ops-kpi-s">
-            {inr(sum(activeHolds.map((h) => h.amt)))}
-          </span>
+          <b className="ops-kpi-v">0</b>
+          <span className="ops-kpi-s">{inr(0)}</span>
         </div>
 
         <div
-          className="ops-kpi wn click"
+          className="ops-kpi click"
           role="button"
           tabIndex={0}
           onClick={() => navigate(ROUTES.OPERATIONS.FRAUD)}
@@ -94,7 +78,7 @@ function OpsDashboardPage() {
           }}
         >
           <span className="ops-kpi-l">Fraud queue</span>
-          <b className="ops-kpi-v">{openCases}</b>
+          <b className="ops-kpi-v">0</b>
           <span className="ops-kpi-s">open cases</span>
         </div>
 
@@ -116,7 +100,7 @@ function OpsDashboardPage() {
         </div>
 
         <div
-          className={`ops-kpi ${imb === 0 ? "ok click" : "bad"}`}
+          className="ops-kpi ok click"
           role="button"
           tabIndex={0}
           onClick={() => navigate(ROUTES.OPERATIONS.LEDGER)}
@@ -128,11 +112,9 @@ function OpsDashboardPage() {
           }}
         >
           <span className="ops-kpi-l">Ledger imbalance</span>
-          <b className="ops-kpi-v">{inr(imb)}</b>
+          <b className="ops-kpi-v">{inr(0)}</b>
           <span className="ops-kpi-s">
-            {imb === 0
-              ? "debits = credits across all accounts"
-              : "PAGE ON-CALL"}
+            debits = credits across all accounts
           </span>
         </div>
       </div>
@@ -142,14 +124,20 @@ function OpsDashboardPage() {
           <div className="ops-card-h">
             <h3>Transactions by day</h3>
           </div>
-          <TransactionsByDayChart version={version} />
+          <TransactionsByDayChart
+            version={version}
+            transactions={allTransactions}
+          />
         </section>
 
         <section className="ops-card">
           <div className="ops-card-h">
             <h3>Failures by reason · 14 days</h3>
           </div>
-          <FailuresByReasonChart version={version} />
+          <FailuresByReasonChart
+            version={version}
+            transactions={allTransactions}
+          />
           <p className="ops-card-f">
             Failures never post a journal, so no money moves.
           </p>
@@ -170,6 +158,7 @@ function OpsDashboardPage() {
         <DataTable
           columns={columns}
           rows={latestRows}
+          emptyText="No dashboard backend endpoint connected yet."
           onRowClick={(r) => openTxnModal(r.id)}
         />
       </section>

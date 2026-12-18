@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { JMAP, TMAP } from "../data/mockLedgerEngine";
 import type { OpsTransactionFilters } from "../types/operations.types";
 import { OperationsContext } from "./OperationsContext";
 import TransactionModal from "../components/TransactionModal";
@@ -44,18 +43,19 @@ export function OperationsProvider({ children }: OperationsProviderProps) {
   }, []);
 
   const openTxnModal = useCallback((txnId: string) => {
-    if (TMAP[txnId]) {
-      setModal({ kind: "txn", id: txnId });
+    const trimmed = txnId.trim();
+    if (trimmed) {
+      setModal({ kind: "txn", id: trimmed });
     }
   }, []);
 
   const openJournalModal = useCallback(
     (journalId: string) => {
       const normalized = journalId.trim().toUpperCase();
-      if (JMAP[normalized]) {
+      if (normalized) {
         setModal({ kind: "journal", id: normalized });
       } else {
-        showToast("No journal with that id.");
+        showToast("Enter a valid journal id.");
       }
     },
     [showToast]

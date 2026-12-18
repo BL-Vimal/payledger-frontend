@@ -1,16 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { ROUTES } from "../../../app/router/routes";
+import type { OpsTxnRow } from "../components/opsTxnColumns";
 import { useOperations } from "../context/OperationsContext";
-import { TXNS, USERS } from "../data/mockLedgerEngine";
-import { inr, mask } from "../utils/formatters";
+import { OPS_TRANSACTIONS_QUERY_KEYS } from "../hooks/useOpsTransactions";
+import { inr } from "../utils/formatters";
 
 export function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { openTxnModal, setTxnFilters } = useOperations();
+
+  // Read only cached transactions loaded by OpsTransactionsPage (do not fetch here)
+  const cachedLists = queryClient.getQueriesData<OpsTxnRow[]>({
+    queryKey: OPS_TRANSACTIONS_QUERY_KEYS.all,
+  });
+  const allTransactions: OpsTxnRow[] = cachedLists[0]?.[1] ?? [];
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -28,15 +37,13 @@ export function GlobalSearch() {
   const q = query.trim().toLowerCase();
   const matchedTxns =
     q.length >= 2
-      ? TXNS.filter((t) =>
-          `${t.id} ${t.journal || ""}`.toLowerCase().includes(q)
-        ).slice(0, 4)
-      : [];
-  const matchedUsers =
-    q.length >= 2
-      ? USERS.filter((u) =>
-          `${u.name} ${u.mobile}`.toLowerCase().includes(q)
-        ).slice(0, 4)
+      ? allTransactions
+          .filter((t) =>
+            `${t.id} ${t.journal || ""} ${t.from} ${t.to} ${t.type}`
+              .toLowerCase()
+              .includes(q)
+          )
+          .slice(0, 6)
       : [];
 
   const selectFirst = () => {
@@ -44,10 +51,9 @@ export function GlobalSearch() {
       setOpen(false);
       setQuery("");
       openTxnModal(matchedTxns[0].id);
-    } else if (matchedUsers.length > 0) {
+    } else if (q.length >= 2) {
       setOpen(false);
-      setQuery("");
-      setTxnFilters({ q: matchedUsers[0].name, type: "", status: "" });
+      setTxnFilters({ q: query.trim(), type: "", status: "" });
       navigate(ROUTES.OPERATIONS.TRANSACTIONS);
     }
   };
@@ -87,9 +93,9 @@ export function GlobalSearch() {
             setOpen(false);
           }
         }}
-        placeholder="Find user, transaction or journal"
+        placeholder="Search transactions"
         autoComplete="off"
-        aria-label="Find a user, transaction id or journal id"
+        aria-label="Search transactions by id, journal id, or party"
         className="min-h-[36px] w-full rounded-md border py-1.5 pr-2.5 pl-8 text-[14px] sm:w-[250px]"
         style={{
           borderColor: "var(--line-2)",
@@ -107,62 +113,51 @@ export function GlobalSearch() {
             boxShadow: "var(--shadow)",
           }}
         >
-          {matchedTxns.length + matchedUsers.length > 0 ? (
-            <>
-              {matchedTxns.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    setQuery("");
-                    openTxnModal(t.id);
-                  }}
-                  className="flex w-full cursor-pointer justify-between gap-3.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--primary-soft)] focus:bg-[var(--primary-soft)]"
-                >
-                  <span>
-                    {t.type} · {inr(t.amount)}
-                  </span>
+          {matchedTxns.length > 0 ? (
+            matchedTxns.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setQuery("");
+                  openTxnModal(t.id);
+                }}
+                className="flex w-full cursor-pointer justify-between gap-3.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--primary-soft)] focus:bg-[var(--primary-soft)]"
+              >
+                <span>
+                  {t.type} · {inr(t.amount)}
                   <span
-                    className="text-[12.5px]"
-                    style={{
-                      fontFamily: "var(--f-mono)",
-                      color: "var(--ink-2)",
-                    }}
+                    className="block text-[11.5px]"
+                    style={{ color: "var(--ink-3)" }}
                   >
-                    {t.id}
+                    {t.from} → {t.to}
                   </span>
-                </button>
-              ))}
-              {matchedUsers.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    setQuery("");
-                    setTxnFilters({ q: u.name, type: "", status: "" });
-                    navigate(ROUTES.OPERATIONS.TRANSACTIONS);
+                </span>
+                <span
+                  className="text-[12.5px]"
+                  style={{
+                    fontFamily: "var(--f-mono)",
+                    color: "var(--ink-2)",
                   }}
-                  className="flex w-full cursor-pointer justify-between gap-3.5 rounded-md border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--primary-soft)] focus:bg-[var(--primary-soft)]"
                 >
-                  <span>{u.name}</span>
-                  <span
-                    className="text-[12.5px]"
-                    style={{
-                      fontFamily: "var(--f-mono)",
-                      color: "var(--ink-2)",
-                    }}
-                  >
-                    {mask(u.mobile)}
-                  </span>
-                </button>
-              ))}
-            </>
+                  {t.id}
+                </span>
+              </button>
+            ))
           ) : (
-            <p className="m-2" style={{ color: "var(--ink-2)" }}>
-              No matches.
-            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setTxnFilters({ q: query.trim(), type: "", status: "" });
+                navigate(ROUTES.OPERATIONS.TRANSACTIONS);
+              }}
+              className="m-1 block w-[calc(100%-8px)] cursor-pointer rounded-md border-0 bg-transparent px-2.5 py-2 text-left hover:bg-[var(--primary-soft)]"
+              style={{ color: "var(--ink-2)" }}
+            >
+              Search &ldquo;{query.trim()}&rdquo; in Transactions →
+            </button>
           )}
         </div>
       )}

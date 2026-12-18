@@ -9,8 +9,8 @@ import {
   Tooltip,
 } from "chart.js";
 import { useTheme } from "../../../app/providers/ThemeContext";
-import { REASON, TXNS } from "../data/mockLedgerEngine";
 import { dayLab, tok } from "../utils/formatters";
+import type { OpsTxnRow } from "./opsTxnColumns";
 
 Chart.register(
   BarController,
@@ -35,7 +35,13 @@ function applyChartDefaults() {
   Chart.defaults.plugins.tooltip.cornerRadius = 6;
 }
 
-export function TransactionsByDayChart({ version }: { version: number }) {
+export function TransactionsByDayChart({
+  version,
+  transactions,
+}: {
+  version: number;
+  transactions: OpsTxnRow[];
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { theme } = useTheme();
 
@@ -60,7 +66,7 @@ export function TransactionsByDayChart({ version }: { version: number }) {
           maxBarThickness: 28,
           data: DAYS.map(
             (d) =>
-              TXNS.filter(
+              transactions.filter(
                 (t) => t.type === ty && Math.floor(t.at / 1440) === d
               ).length
           ),
@@ -102,7 +108,7 @@ export function TransactionsByDayChart({ version }: { version: number }) {
     return () => {
       chartInstance.destroy();
     };
-  }, [theme, version]);
+  }, [theme, version, transactions]);
 
   return (
     <div className="ops-chart">
@@ -111,7 +117,13 @@ export function TransactionsByDayChart({ version }: { version: number }) {
   );
 }
 
-export function FailuresByReasonChart({ version }: { version: number }) {
+export function FailuresByReasonChart({
+  version,
+  transactions,
+}: {
+  version: number;
+  transactions: OpsTxnRow[];
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { theme } = useTheme();
 
@@ -124,18 +136,20 @@ export function FailuresByReasonChart({ version }: { version: number }) {
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const reasons = Object.keys(REASON)
-      .map((k) => ({
-        k,
-        n: TXNS.filter((t) => t.status === "Failed" && t.reason === k).length,
-      }))
-      .filter((x) => x.n > 0)
+    const counts = new Map<string, number>();
+    for (const t of transactions) {
+      if (t.status === "Failed" && t.reason) {
+        counts.set(t.reason, (counts.get(t.reason) ?? 0) + 1);
+      }
+    }
+    const reasons = Array.from(counts.entries())
+      .map(([k, n]) => ({ k, n }))
       .sort((a, b) => b.n - a.n);
 
     const chartInstance = new Chart(canvas, {
       type: "bar",
       data: {
-        labels: reasons.map((x) => REASON[x.k]),
+        labels: reasons.map((x) => x.k),
         datasets: [
           {
             data: reasons.map((x) => x.n),
@@ -171,7 +185,7 @@ export function FailuresByReasonChart({ version }: { version: number }) {
     return () => {
       chartInstance.destroy();
     };
-  }, [theme, version]);
+  }, [theme, version, transactions]);
 
   return (
     <div className="ops-chart">
